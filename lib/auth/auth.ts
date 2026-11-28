@@ -1,4 +1,5 @@
 import { hasAccess, NOT_ALLOWED } from "@/lib/auth/allowlist";
+import { SESSION_OPTIONS } from "@/lib/auth/session-options";
 import { getSiteUrl } from "@/lib/utils/site-url";
 import { db } from "@/services/database";
 
@@ -11,6 +12,7 @@ export const auth = betterAuth({
 	baseURL: getSiteUrl(),
 	secret: process.env.BETTER_AUTH_SECRET,
 	database: drizzleAdapter(db, { provider: "pg", usePlural: true }),
+	session: SESSION_OPTIONS,
 	socialProviders: {
 		google: {
 			clientId: process.env.GOOGLE_CLIENT_ID!,
