@@ -29,9 +29,10 @@ export async function proxy(request: NextRequest) {
 
 	if (isPublicRoute(path)) return response;
 
-	// Checked against the database rather than just the cookie: this is the
-	// one place a renewed session can reach the browser, since a Server
-	// Component can't set cookies.
+	// The signed session cookie answers most checks; the database is asked at
+	// most every 5 minutes (lib/auth/session-options.ts). Done here because
+	// this is the one place the renewed cookies can reach the browser, since a
+	// Server Component can't set cookies.
 	let result;
 	try {
 		result = await auth.api.getSession({ headers: request.headers, returnHeaders: true });
