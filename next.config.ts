@@ -2,12 +2,17 @@ import type { NextConfig } from "next";
 
 import { withSerwist } from "@serwist/turbopack";
 
+import { sessionPoolerProblem } from "./services/database/pooler";
+
 // Without these a build still passes, then nobody can sign in. Failing here
 // keeps the last good deploy live instead.
 if (process.env.NODE_ENV === "production") {
   for (const name of ["BETTER_AUTH_SECRET", "AUTH_ALLOWED_EMAILS"]) {
     if (!process.env[name]) throw new Error(`${name} is required for a production build`);
   }
+  // Same for a database that refuses connections once a few pages are open.
+  const poolerProblem = sessionPoolerProblem(process.env.DATABASE_URL);
+  if (poolerProblem) throw new Error(poolerProblem);
 }
 
 const nextConfig: NextConfig = {
