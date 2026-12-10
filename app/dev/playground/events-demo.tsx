@@ -2,11 +2,13 @@
 
 import { EventForm } from "@/components/events/event-form";
 import { NotInCalendarNotice } from "@/components/events/not-in-calendar";
+import { ParticipantWords } from "@/components/events/participant-words";
 import { Reservations } from "@/components/events/reservations";
 import { SessionRow } from "@/components/schedule/week-list";
 import { eventFormValues } from "@/lib/domain/events/form";
 import { places } from "@/lib/domain/events/rules";
 import { type FeedSession } from "@/lib/domain/schedule/feed";
+import type { WordsItem } from "@/lib/events/store";
 import { type BookingRequest } from "@/services/database/schema";
 
 // A limited event: three reservations (one from the website for two people,
@@ -17,6 +19,13 @@ const reservations = [
 	{ ...base, id: "r2", ref: null, name: "Tom Whitaker", phone: "+44 7700 900123", status: "confirmed", partySize: 1, source: "whatsapp", paidAt: new Date(), arrivedWhenFull: false },
 	{ ...base, id: "r3", ref: "WEB-9Z8Y7X6W", name: "Yasmine A.", phone: "0661000000", status: "new", partySize: 1, source: "website", paidAt: null, arrivedWhenFull: true },
 ] as unknown as BookingRequest[];
+
+// What two participants wrote: a poem in Arabic with its French translation, and a
+// few French lines translated into English, credited by initials.
+const words: WordsItem[] = [
+	{ id: "w1", sessionId: "s", form: "poem", lang: "ar", body: "صباح هادئ\nماء ساكن\nشمس تطل على الجبال\nوطيور تغني", translationFr: "Un matin calme\nUne eau tranquille\nUn soleil qui se lève sur les montagnes\nEt des oiseaux qui chantent", translationEn: null, credit: null, photoUpdatedAt: null, createdAt: new Date("2026-11-30T10:00:00Z") },
+	{ id: "w2", sessionId: "s", form: "words", lang: "fr", body: "Un matin au bord du lac, le souffle s’apaise et le corps se pose.", translationFr: null, translationEn: "A morning by the lake: the breath settles and the body rests.", credit: "S. B.", photoUpdatedAt: null, createdAt: new Date("2026-11-30T11:00:00Z") },
+];
 
 // Rows of the Schedule: a session that happened, and two outdoor sessions
 // deleted in Google Calendar itself (one on the website, one not).
@@ -51,6 +60,12 @@ export function EventsDemo() {
 			</div>
 			<NotInCalendarNotice sessionId="s" phase="upcoming" />
 			<Reservations sessionId="s" reservations={reservations} places={places(3, 3)} cancelled={false} />
+			<div data-testid="participant-words">
+				<ParticipantWords sessionId="s" googleEventId="g" words={words} cancelled={false} />
+			</div>
+			<div data-testid="participant-words-empty">
+				<ParticipantWords sessionId="s" googleEventId="g" words={[]} cancelled={false} />
+			</div>
 			<EventForm
 				sessionId="s"
 				cancelled={false}

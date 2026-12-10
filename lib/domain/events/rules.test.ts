@@ -160,6 +160,7 @@ describe("eventPhase", () => {
 
 describe("siteEvents", () => {
 	const base = {
+		id: "s1",
 		slug: "a" as string | null,
 		title: "A",
 		titleEn: null as string | null,
@@ -209,7 +210,14 @@ describe("siteEvents", () => {
 			status: "published",
 			photo: true,
 			photoVersion: Date.parse("2026-06-02T10:00:00Z"),
+			words: [],
 		});
+	});
+
+	it("carries what participants wrote about each event", () => {
+		const words = new Map([["s1", [{ id: "w1", form: "poem" as const, lang: "ar" as const, body: "صباح هادئ", translationFr: "Un matin calme", translationEn: null, credit: null, photoUpdatedAt: null, createdAt: new Date("2026-06-21T10:00:00Z") }]]]);
+		const [event] = siteEvents([base], words);
+		expect(event.words).toEqual([{ id: "w1", form: "poem", lang: "ar", text: "صباح هادئ", translation: { fr: "Un matin calme", en: null }, by: null, photo: false, photoVersion: null }]);
 	});
 
 	it("reads a cancelled session as cancelled", () => {

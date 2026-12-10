@@ -3,9 +3,9 @@
 
 import { isListed, type Places,places } from "@/lib/domain/events/rules";
 import { db } from "@/services/database";
-import { bookingRequests, sessionPhotos, studioSessions } from "@/services/database/schema";
+import { bookingRequests, participantWords, sessionPhotos, studioSessions } from "@/services/database/schema";
 
-import { and, eq, inArray, isNotNull, or, sum } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sum } from "drizzle-orm";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -81,4 +81,49 @@ export async function outdoorSessionsForSite() {
 		.leftJoin(sessionPhotos, eq(sessionPhotos.sessionId, studioSessions.id))
 		.where(eq(studioSessions.type, "outdoor"));
 	return rows.map(({ session, photoUpdatedAt }) => ({ ...session, photoUpdatedAt }));
+}
+
+/** Participants' words, as lists and the website read them: everything but the photo's bytes. */
+const wordsColumns = {
+	id: participantWords.id,
+	sessionId: participantWords.sessionId,
+	form: participantWords.form,
+	lang: participantWords.lang,
+	body: participantWords.body,
+	translationFr: participantWords.translationFr,
+	translationEn: participantWords.translationEn,
+	credit: participantWords.credit,
+	photoUpdatedAt: participantWords.photoUpdatedAt,
+	createdAt: participantWords.createdAt,
+};
+export type WordsItem = { [K in keyof typeof wordsColumns]: (typeof participantWords.$inferSelect)[K] };
+
+/** Participants' words per session, oldest first, for a list of sessions. */
+export async function wordsBySession(sessionIds: string[]): Promise<Map<string, WordsItem[]>> {
+	if (!sessionIds.length) return new Map();
+	const rows = await db.select(wordsColumns).from(participantWords).where(inArray(participantWords.sessionId, sessionIds)).orderBy(asc(participantWords.createdAt));
+	const bySession = new Map<string, WordsItem[]>();
+	for (const row of rows) {
+		const list = bySession.get(row.sessionId);
+		if (list) list.push(row);
+		else bySession.set(row.sessionId, [row]);
+	}
+	return bySession;
+}
+
+/** The photo with a participant's words, for sessions the website shows (on it, or cancelled after it showed them). */
+export async function publicWordsPhoto(slug: string, wordsId: string) {
+	const [row] = await db
+		.select({ session: studioSessions, mime: participantWords.photoMime, data: participantWords.photo, updatedAt: participantWords.photoUpdatedAt })
+		.from(participantWords)
+		.innerJoin(studioSessions, eq(studioSessions.id, participantWords.sessionId))
+		.where(
+			and(
+				eq(participantWords.id, wordsId),
+				eq(studioSessions.slug, slug),
+				eq(studioSessions.type, "outdoor"),
+				or(eq(studioSessions.status, "scheduled"), isNotNull(studioSessions.publishedAt)),
+			),
+		);
+	return row && row.data && row.mime && row.updatedAt && isListed(row.session) ? { mime: row.mime, data: row.data, updatedAt: row.updatedAt } : null;
 }
