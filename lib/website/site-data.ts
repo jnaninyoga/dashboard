@@ -3,7 +3,7 @@
 
 import { siteEvents } from "@/lib/domain/events/rules";
 import { type SitePayload, sitePayload } from "@/lib/domain/website/cards";
-import { outdoorSessionsForSite } from "@/lib/events/store";
+import { outdoorSessionsForSite, wordsBySession } from "@/lib/events/store";
 import { db } from "@/services/database";
 import { products } from "@/services/database/schema";
 
@@ -17,5 +17,6 @@ export async function loadSitePayload(now: Date = new Date()): Promise<SitePaylo
 		db.select().from(products).where(eq(products.kind, "membership")),
 		outdoorSessionsForSite(),
 	]);
-	return sitePayload({ hours, products: all, events: siteEvents(eventRows), now });
+	const words = await wordsBySession(eventRows.map((s) => s.id));
+	return sitePayload({ hours, products: all, events: siteEvents(eventRows, words), now });
 }

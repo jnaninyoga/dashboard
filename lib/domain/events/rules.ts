@@ -1,6 +1,8 @@
 // Outdoor events: a paid extra she advertises on the website. The rules for
 // their address, their places, what makes one ready, and what the site sees.
 
+import { type SiteWords, siteWords } from "./words";
+
 /** "Lever de soleil à la Palmeraie !" → "lever-de-soleil-a-la-palmeraie": the event's address on the site. */
 export function slugify(title: string): string {
 	const slug = title
@@ -130,9 +132,12 @@ export type SiteEvent = {
 	photo: boolean;
 	/** When the photo last changed (ms): part of its address, so a new photo is never served from an old cache. */
 	photoVersion: number | null;
+	/** What participants wrote about it, in the order she added them (lib/domain/events/words.ts). */
+	words: SiteWords[];
 };
 
 type SessionRow = Listing & {
+	id: string;
 	title: string;
 	titleEn: string | null;
 	descriptionEn: string | null;
@@ -152,7 +157,7 @@ const orNull = (text: string | null) => (text?.trim() ? text.trim() : null);
  * cancelled ones it showed (their page stays). Never one switched off or not
  * written yet.
  */
-export function siteEvents(rows: SessionRow[]): SiteEvent[] {
+export function siteEvents(rows: SessionRow[], words: ReadonlyMap<string, Parameters<typeof siteWords>[0]> = new Map()): SiteEvent[] {
 	return rows
 		.filter((s) => isListed(s) && (s.status === "scheduled" || s.publishedAt !== null))
 		.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
@@ -170,5 +175,6 @@ export function siteEvents(rows: SessionRow[]): SiteEvent[] {
 			status: s.status === "cancelled" ? ("cancelled" as const) : ("published" as const),
 			photo: s.photoUpdatedAt !== null,
 			photoVersion: s.photoUpdatedAt ? s.photoUpdatedAt.getTime() : null,
+			words: siteWords(words.get(s.id) ?? []),
 		}));
 }

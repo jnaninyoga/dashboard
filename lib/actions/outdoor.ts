@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/require-user";
 import { canTake, capacityProblem, eventProblems, isListed, type Places, places, slugify, uniqueSlug } from "@/lib/domain/events/rules";
 import { logServerError } from "@/lib/errors/server";
 import { checkOutdoorSession } from "@/lib/events/calendar-sync";
-import { confirmedPeople, lockSession } from "@/lib/events/store";
+import { confirmedPeople, lockSession, wordsBySession, type WordsItem } from "@/lib/events/store";
 import { fromStudioTime, STUDIO_TIME_ZONE } from "@/lib/utils/time";
 import { eventSchema, reservationSchema } from "@/lib/validators/event";
 import { type RebuildOutcome, requestSiteRebuild } from "@/lib/website/rebuild";
@@ -28,6 +28,8 @@ export type OutdoorSession = StudioSession & {
 	photoVersion: number | null;
 	reservations: BookingRequest[];
 	calendar: "ok" | "missing" | "unknown";
+	/** What participants wrote about it, oldest first, without their photos' bytes. */
+	words: WordsItem[];
 };
 
 class Refused extends Error {}
@@ -52,11 +54,12 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 			.from(studioSessions)
 			.where(and(eq(studioSessions.googleEventId, googleEventId), eq(studioSessions.type, "outdoor")));
 		if (!row) return { data: null };
-		const [{ row: session, calendar }, reservations, people, [photo]] = await Promise.all([
+		const [{ row: session, calendar }, reservations, people, [photo], words] = await Promise.all([
 			checkOutdoorSession(user.id, row),
 			db.select().from(bookingRequests).where(eq(bookingRequests.sessionId, row.id)).orderBy(desc(bookingRequests.createdAt)),
 			confirmedPeople(row.id),
 			db.select({ updatedAt: sessionPhotos.updatedAt }).from(sessionPhotos).where(eq(sessionPhotos.sessionId, row.id)),
+			wordsBySession([row.id]),
 		]);
 		return {
 			data: {
@@ -66,6 +69,7 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 				hasPhoto: !!photo,
 				photoVersion: photo ? photo.updatedAt.getTime() : null,
 				reservations,
+				words: words.get(row.id) ?? [],
 			},
 		};
 	} catch (error) {

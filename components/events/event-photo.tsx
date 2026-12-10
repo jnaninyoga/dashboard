@@ -7,23 +7,9 @@ import { Button } from "@/components/ui/button";
 import { uploadOutdoorPhotoAction } from "@/lib/actions/outdoor";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { notifyWebsite } from "@/lib/feedback/website";
-import { encodePhoto } from "@/lib/utils/photo";
+import { photoFile, resizePhoto } from "@/lib/utils/photo";
 
 import { Gallery, Refresh } from "iconsax-reactjs";
-
-const LONG_SIDE = 1600;
-
-/** The photo from her phone, made web-sized in the browser (longest side 1600px; WebP, or JPEG on an iPhone) before it's sent. */
-async function resize(file: File) {
-	const bitmap = await createImageBitmap(file);
-	const scale = Math.min(1, LONG_SIDE / Math.max(bitmap.width, bitmap.height));
-	const canvas = document.createElement("canvas");
-	canvas.width = Math.round(bitmap.width * scale);
-	canvas.height = Math.round(bitmap.height * scale);
-	canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-	bitmap.close();
-	return encodePhoto((type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality)));
-}
 
 /** The session's photo: shown on its event page and its social card on the website. */
 export function EventPhoto({ sessionId, src }: { sessionId: string; src: string | null }) {
@@ -34,14 +20,14 @@ export function EventPhoto({ sessionId, src }: { sessionId: string; src: string 
 	const choose = (file: File | undefined) => {
 		if (!file) return;
 		startTransition(async () => {
-			let photo: Awaited<ReturnType<typeof resize>>;
+			let photo: Awaited<ReturnType<typeof resizePhoto>>;
 			try {
-				photo = await resize(file);
+				photo = await resizePhoto(file);
 			} catch {
 				return void notify.error("This photo can't be read", { description: "Try a JPEG or PNG." });
 			}
 			const form = new FormData();
-			form.append("photo", new File([photo.blob], photo.type === "image/webp" ? "photo.webp" : "photo.jpg", { type: photo.type }));
+			form.append("photo", photoFile(photo));
 			const result = await uploadOutdoorPhotoAction(sessionId, form);
 			if (result.error) return void notifyActionError(result, "Couldn't save the photo");
 			notify.success("Photo saved");

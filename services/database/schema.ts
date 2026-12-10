@@ -117,6 +117,10 @@ export const bookingRequestStatusEnum = pgEnum("booking_request_status", [
 
 // The website's two languages: a visitor is answered in the one they used.
 export const siteLangEnum = pgEnum("site_lang", ["fr", "en"]);
+// Participants' words about an outdoor session: plain words, or a poem whose lines stay whole;
+// and the language they are written in, the website's two and Arabic.
+export const wordsFormEnum = pgEnum("words_form", ["words", "poem"]);
+export const wordsLangEnum = pgEnum("words_lang", ["fr", "en", "ar"]);
 
 export const clients = pgTable("clients", {
 	id: uuid("id").defaultRandom().primaryKey(),
@@ -387,6 +391,36 @@ export const sessionPhotos = pgTable("session_photos", {
 	data: bytea("data").notNull(),
 	updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/**
+ * What participants wrote about an outdoor session (a few lines, a poem, a page of a
+ * notebook), shown on its event page on the website in the order she added them. The text
+ * is kept as written, line breaks included, with a translation into each website language
+ * it isn't written in, a credit (a name, initials, or none: "a participant") and an
+ * optional photo (a handwritten page), resized in her browser like the session's photo.
+ */
+export const participantWords = pgTable(
+	"participant_words",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => studioSessions.id, { onDelete: "cascade" }),
+		form: wordsFormEnum("form").notNull().default("words"),
+		lang: wordsLangEnum("lang").notNull().default("fr"),
+		body: text("body").notNull(),
+		translationFr: text("translation_fr"),
+		translationEn: text("translation_en"),
+		credit: text("credit"),
+		photoMime: text("photo_mime"),
+		photo: bytea("photo"),
+		photoUpdatedAt: timestamp("photo_updated_at"),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [index("participant_words_session_idx").on(t.sessionId, t.createdAt)],
+);
+export type ParticipantWords = typeof participantWords.$inferSelect;
 
 /** The phones (and browsers) she turned notifications on for. */
 export const pushSubscriptions = pgTable("push_subscriptions", {

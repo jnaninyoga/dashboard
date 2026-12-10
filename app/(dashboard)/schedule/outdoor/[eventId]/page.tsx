@@ -6,6 +6,7 @@ import { EventForm } from "@/components/events/event-form";
 import { EventPhoto } from "@/components/events/event-photo";
 import { EventStatus } from "@/components/events/event-status";
 import { NotInCalendarNotice } from "@/components/events/not-in-calendar";
+import { ParticipantWords } from "@/components/events/participant-words";
 import { Reservations } from "@/components/events/reservations";
 import { getOutdoorSession } from "@/lib/actions/outdoor";
 import { eventFormValues } from "@/lib/domain/events/form";
@@ -21,7 +22,8 @@ const closingTime = new Intl.DateTimeFormat("en-GB", { timeZone: STUDIO_TIME_ZON
 
 /**
  * An outdoor session, which is also its event on the website: who's coming,
- * the session and its website part in one form, and its photo.
+ * the session and its website part in one form, its photo, and afterwards
+ * what participants wrote about it.
  */
 export default async function OutdoorSessionPage({ params }: { params: Promise<{ eventId: string }> }) {
 	const { eventId } = await params;
@@ -84,6 +86,8 @@ export default async function OutdoorSessionPage({ params }: { params: Promise<{
 					<EventPhoto sessionId={session.id} src={session.hasPhoto ? `/schedule/outdoor/${session.googleEventId}/photo?v=${session.photoVersion}` : null} />
 				</section>
 			</div>
+
+			<ParticipantWords sessionId={session.id} googleEventId={session.googleEventId} words={session.words} cancelled={cancelled} />
 		</>
 	);
 }

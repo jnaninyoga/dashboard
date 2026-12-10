@@ -57,3 +57,18 @@ export const reservationSchema = z.object({
 	source: z.enum(["whatsapp", "phone", "in_person", "website"]),
 	clientId: z.string().uuid().nullable().default(null),
 });
+
+/**
+ * Participants' words as she types them: plain words or a poem, the language they are
+ * written in, the text, a translation into each website language it isn't in (optional),
+ * and who to credit (optional). The rules about lengths and lines are in
+ * `lib/domain/events/words.ts`, shared with the action.
+ */
+export const wordsSchema = z.object({
+	form: z.enum(["words", "poem"]).default("words"),
+	lang: z.enum(["fr", "en", "ar"]).default("fr"),
+	body: z.string().default(""),
+	translationFr: z.string().default(""),
+	translationEn: z.string().default(""),
+	credit: z.string().default(""),
+});
