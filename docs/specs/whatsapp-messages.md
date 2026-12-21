@@ -1,6 +1,6 @@
 # Design: send WhatsApp messages to a list of clients, from the dashboard
 
-Status: slices 1 and 2 are built on `feat/whatsapp-messages` (2026-12-21), not released. Slice 3 (attachments) and her own number (section 9) follow; her number needs her Meta access.
+Status: built on `feat/whatsapp-messages` (2026-12-21), not released. Connecting her own number is built too, but nothing proves it until her business is verified with Meta.
 
 This is one of two projects that share the studio's Meta setup. The other is [instagram-and-facebook-posts.md](instagram-and-facebook-posts.md). The two networks have separate jobs:
 
@@ -65,7 +65,7 @@ Ouarda asked for it (2026-12-10, through the developer): she wants WhatsApp to "
   - linked devices are unlinked once and can be linked again (WhatsApp for Windows is not supported);
   - the number sends at most 20 messages a second;
   - the contacts sync (and, if she shares it, the chat history) must be started within 24 hours, or the connection has to be redone.
-- **The server.** Vercel caps a request body at 4.5 MB, so an attachment can't go through the dashboard's server. It uploads from her phone straight to Cloudflare R2, as in the Instagram and Facebook spec (its section 1), and Meta fetches it from `media.jnaninyoga.com`. Sending 250 messages at a few per second fits in one function's time limit.
+- **The server.** Vercel caps a request body at 4.5 MB, so an attachment goes up in 2 MB parts. The server puts them together, checks what they are, and uploads the file once to Meta, which gives back an id for every message. *Changed 2026-12-21:* the first design used Cloudflare R2, like Instagram. R2 has no bucket yet, Meta doesn't need a public link here, and a file meant for clients stays off the open web. Sending 250 messages at a few per second fits in one function's time limit.
 - **Production database and deploys** (AGENTS.md). Each slice's migration reaches production before its code ships. Develop against `jnanin-pg-dev`, Meta's free test number, and test recipients only.
 - **Time and money.** Dates go through `lib/utils/time.ts`, in studio time. Meta's prices are in US dollars, so the estimate is shown in dollars ("about $1.60") and never mixed with MAD.
 
@@ -133,7 +133,7 @@ Record the outcome in this spec.
 - **Not yet known:** whether her sole-trader documents pass business verification (Meta's list for Morocco couldn't be read), and whether the signup code can be exchanged: a request without `redirect_uri`, the form Meta documents, failed with error 100, subcode 36008, in a v4 window. The build uses the documented form; the first real connection proves it or not.
 - **What Meta's window returns for a WhatsApp Business app number is only the account's id** (event `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`), so the number is read from `/{waba_id}/phone_numbers`. The number is never registered (`/register`): it already is.
 - **The configuration decides how long the token lives.** The test one was made from the template whose tokens expire after 60 days, so the connection would lapse every two months. Make the studio's with tokens that never expire.
-- **Still open:** attachments.
+- **Attachments:** Meta took a photo and a PDF uploaded as media, and wordings with an image, a video and a document header, each with a real file as its example (2026-12-21). Their review is pending, so no message with an attachment has reached a phone yet.
 
 ### 1. Data
 
@@ -187,7 +187,7 @@ The encryption key, `META_TOKEN_KEY`, is shared by both Meta connections (the In
 | `id` | uuid |
 | `template_id` | references `whatsapp_templates` |
 | `text` | the message as she wrote it, with her field chips, to show back to her |
-| `attachment_key`, `attachment_kind`, `attachment_name` | the R2 object, its kind and file name; null when none |
+| `file_id` | references `whatsapp_files`; null without an attachment |
 | `status` | enum `waiting_approval`, `sending`, `sent`, `refused`, `cancelled` |
 | `created_by`, `created_at`, `sent_at` | |
 
@@ -209,6 +209,10 @@ The encryption key, `META_TOKEN_KEY`, is shared by both Meta connections (the In
 
 A unique index on `(send_id, phone_key)` means a phone is in a send once. A row is only sent while it is `queued`, claimed with `UPDATE … WHERE status = 'queued' RETURNING`, so two workers or a retry never send the same row twice. A status from a webhook only moves forward (`sent` → `delivered` → `read`), so a late or repeated webhook never moves it back.
 
+**`whatsapp_files`**: an attachment, complete and checked. Its kind, type, name, size, a small picture of a photo, and Meta's media id with the number and date it was made for. The row stays with the message.
+
+**`whatsapp_file_parts`**: its bytes, in 2 MB parts, deleted after 30 days (when Meta forgets its copy too), or after a day when the file was never sent.
+
 **`client_lists`**: lists she saves.
 
 | Column | Notes |
@@ -223,7 +227,8 @@ A unique index on `(send_id, phone_key)` means a phone is in a send once. A row 
 It sits beside `services/meta/` (Instagram and Facebook) and reuses its Graph helper: the same pinned version, `appsecret_proof`, timeout and error kinds. It uses plain `fetch` and no SDK, and takes a `fetch` so tests run without the network.
 
 - `templates.ts`: create a template (body with named fields and examples, optional media header with an example file handle, optional footer, buttons), read its status, and delete it.
-- `messages.ts`: send a template message to one number, with the header's link (or uploaded media id) and the named field values; returns the `wamid`.
+- `messages.ts`: send a template message to one number, with the header's uploaded media id and the named field values; returns the `wamid`.
+- `media.ts`: upload a file for the number that sends it, or as the example of a new wording.
 - `webhook.ts`: check the `X-Hub-Signature-256` signature (HMAC-SHA256 of the raw body with `META_APP_SECRET`, compared in constant time), then parse the events this project uses: message statuses, template status updates, button replies, and (coexistence) account updates. Everything else is acknowledged and dropped.
 - `signup.ts` (own number): exchange the Embedded Signup code for the business token, subscribe the app to the WhatsApp account's webhooks, and start the contacts sync (and the history sync, whose payloads are dropped) within the 24 hours Meta allows.
 
@@ -286,12 +291,12 @@ The step always shows who is left out, in groups, with the reason:
 
 ### 5. Sending (`lib/actions/whatsapp.ts`)
 
-`sendWhatsappAction({ text, language, attachment, clientIds })`:
+`sendWhatsappAction({ id, text, language, fileId, clientIds })`:
 
 1. `await requireUser()`; validate (`lib/validators/whatsapp.ts`).
 2. Refuse, in her words, when:
    - there is no connection, or it has lapsed;
-   - the attachment is the wrong type or too big;
+   - the attachment is no longer kept (its type and size were checked when it went up);
    - a picked phone hasn't agreed or asked to stop, or no client on it has a field the text uses;
    - the phones exceed today's limit. She's told how many she can send today.
 3. Find or create the template by its fingerprint. Group the picked clients by phone (section 3). Insert the send and one `queued` message per phone, with its field values, in one transaction.
@@ -393,9 +398,9 @@ Each slice is one PR. Its migration reaches production before its code ships.
    - WhatsApp side: `services/whatsapp/` (signature, templates, messages), the webhook with statuses, and Settings → WhatsApp.
    - Useful on its own: she can start recording who agreed before anything sends.
 2. **Messages, text only.** The fields, the editor, presets and saved lists, templates and approval, sending, the send's page, the profile's message history, the Stop button, and notifications.
-3. **Attachments.** Photo, video and PDF through R2. This needs the R2 bucket and signed uploads from slice 1 of the Instagram spec; whichever ships first builds them.
+3. **Attachments.** Photo, video and PDF, through the dashboard and Meta (see Constraints). R2 comes with Instagram, which only fetches from public links.
 
-Proposed order across both projects: spike → WhatsApp 1 and 2 → Instagram slice 1 (media on R2) → WhatsApp 3 → Instagram slices 2–5.
+Order across both projects: spike → WhatsApp 1, 2 and 3 → Instagram slices 1–5.
 
 ### 11. Verifying it
 
@@ -432,11 +437,9 @@ The developer provides the Meta app's WhatsApp setup, the Embedded Signup config
 ## Left to the builder
 
 - The chip editor's implementation (a contenteditable with atomic chips, or a textarea with tokens), as long as fields can't be half-deleted and screen readers read them.
-- How the example header file is supplied when creating a template: a small sample per kind, or the attachment itself.
 - The send pace, and the batch size claimed per round.
 - The exact wording of each error, in her words.
 - The rate table used for the estimate, and how foreign numbers are estimated.
-- Whether to read a video's codec in the browser to refuse HEVC before upload, rather than after Meta refuses it.
 - The Graph API version pinned (shared with `services/meta/`).
 
 ## Sources

@@ -79,10 +79,11 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 - A phone agrees, not a client (`whatsapp_phones`, by `phoneKey`): a mother and her children on one number share one agreement, one Stop and one message, filled in for the oldest who has every field the text uses. Nothing goes to a phone that hasn't agreed or asked to stop, and that's checked again just before each message. A client form saved with the switch untouched never re-dates an agreement or undoes a Stop (`agreementToSave`).
 - Fields are stored as `{{first_name}}`, but she only ever sees chips (`FieldEditor`). A client with no value for a field is left out, with the reason; no message goes out with a hole in it.
 - Meta reviews every new text (minutes to a day) as a template. The same text, language and buttons on the same account reuse the approved one (`templateFingerprint`). A send waits for the verdict and goes out by itself, except between 21:00 and 9:00 studio time, when it waits for the morning (`maySendUnasked`).
+- An attachment (one photo, video or PDF, 16 MB at most) goes up in 2 MB parts through `/api/whatsapp/files/[id]`, is judged on its bytes (`inspectFile`), and is uploaded once to Meta for everyone. Videos aren't converted: MOV and HEVC are refused with a way out. Bytes are deleted after 30 days, as Meta does.
 - **The sending lock:** outside the production deploy (`VERCEL_ENV`), only the phones in `WHATSAPP_TEST_RECIPIENTS` get anything (`maySendTo`). Never loosen it to test.
 - Each phone is claimed in the database before Meta is called, so a send that resumes never writes to anyone twice (`deliverSend`). One left halfway counts as "not confirmed" and is never retried.
 - Tokens are sealed with `META_TOKEN_KEY` and never leave the server. Never log a phone or a token: pass errors through `withoutVisitorData`.
-- The daily cron `/api/cron/whatsapp` (9:00 UTC) picks up what a night, a lost webhook or an interrupted run left behind.
+- The daily cron `/api/cron/whatsapp` (9:00 UTC) picks up what a night, a lost webhook or an interrupted run left behind, and deletes old attachments.
 
 **Money.** Currency is MAD (the ISO code, not "DH"). Show prices only through `<Money>` (`components/money.tsx`) or `formatMoney`. Parse typed amounts with `parseAmountInput`: Ouarda types French decimals, and `500,50` once became `50050`. PDFs stay in French.
 
