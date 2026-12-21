@@ -14,6 +14,7 @@ import {
 	Shop,
 	TickCircle,
 	Timer1,
+	Whatsapp,
 } from "iconsax-reactjs";
 
 export type NavItem = {
@@ -68,6 +69,7 @@ export const dashboardConfig = {
 		{ title: "Studio profile", url: "/settings/company", icon: Shop },
 		{ title: "Studio hours", url: "/settings/schedule", icon: Timer1 },
 		{ title: "Notifications", url: "/settings/notifications", icon: Notification },
+		{ title: "WhatsApp", url: "/settings/whatsapp", icon: Whatsapp },
 	] satisfies NavItem[],
 };
 
