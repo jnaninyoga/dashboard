@@ -3,7 +3,7 @@ import { GraphError } from "@/services/meta/graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { maySendTo, readPhoneNumber, sendTemplate, sendText, subscribeApp } from "./messages";
-import { createTemplate, readTemplate } from "./templates";
+import { createTemplate, findTemplate, readTemplate } from "./templates";
 
 const creds = { wabaId: "waba", phoneNumberId: "phone", token: "tok" };
 
@@ -102,6 +102,23 @@ describe("readTemplate", () => {
 	it("treats Meta's NONE as no reason, and an unknown status as still pending", async () => {
 		const meta = fakeMeta({ status: "IN_APPEAL", category: "MARKETING", rejected_reason: "NONE" });
 		expect(await readTemplate(creds, "99", { fetch: meta.fetch })).toMatchObject({ status: "pending", rejectedReason: null });
+	});
+});
+
+describe("findTemplate", () => {
+	const listed = { id: "7", name: "jy_abc", language: "fr", status: "APPROVED", category: "MARKETING" };
+
+	it("finds a wording by its exact name and language", async () => {
+		const meta = fakeMeta({ data: [{ ...listed, id: "6", name: "jy_abcd" }, { ...listed, id: "5", language: "en" }, listed] });
+		expect(await findTemplate(creds, "jy_abc", "fr", { fetch: meta.fetch })).toEqual({
+			id: "7",
+			status: "approved",
+			category: "marketing",
+		});
+		expect(meta.calls[0].path).toBe("/waba/message_templates");
+	});
+	it("returns null when Meta has none", async () => {
+		expect(await findTemplate(creds, "jy_abc", "fr", { fetch: fakeMeta({ data: [] }).fetch })).toBeNull();
 	});
 });
 

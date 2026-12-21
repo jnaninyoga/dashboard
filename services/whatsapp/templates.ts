@@ -77,6 +77,24 @@ export async function createTemplate(
 	return { id: created.id, status: toTemplateStatus(created.status), category: toTemplateCategory(created.category) };
 }
 
+/** A wording Meta already has under this name, whatever became of the call that made it. */
+export async function findTemplate(
+	creds: WaCredentials,
+	name: string,
+	language: Language,
+	deps: Deps = {},
+): Promise<{ id: string; status: MetaTemplateStatus; category: TemplateCategory } | null> {
+	type Listed = { id: string; name: string; language: string; status?: string; category?: string };
+	const { data = [] } = await graph<{ data?: Listed[] }>(`${creds.wabaId}/message_templates`, {
+		token: creds.token,
+		query: { name, fields: "name,language,status,category" },
+		fetch: deps.fetch,
+	});
+	// Meta's filter matches names that only contain this one.
+	const found = data.find((template) => template.name === name && template.language === language);
+	return found ? { id: found.id, status: toTemplateStatus(found.status), category: toTemplateCategory(found.category) } : null;
+}
+
 /** Where a wording stands with Meta. */
 export async function readTemplate(
 	creds: WaCredentials,

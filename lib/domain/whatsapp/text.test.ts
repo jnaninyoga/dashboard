@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fieldsUsed, fillText, fromSegments, textProblem, toSegments } from "./text";
+import { fieldsUsed, fillText, fromSegments, textProblem, tidyText, toSegments } from "./text";
 
 const hello = "Bonjour {{first_name}}, à bientôt.";
 
@@ -47,4 +47,8 @@ describe("textProblem", () => {
 it("fills the fields in", () => {
 	expect(fillText("Bonjour {{first_name}}.", { first_name: "Fatima" })).toBe("Bonjour Fatima.");
 	expect(fillText("{{card}}: $& {{first_name}}", { card: "A $1", first_name: "B" })).toBe("A $1: $& B");
+});
+
+it("tidies a text the way WhatsApp takes it: no blank ends, one empty line at most", () => {
+	expect(tidyText("  Bonjour,\r\n\r\n\r\n\r\nÀ bientôt. \n")).toBe("Bonjour,\n\nÀ bientôt.");
 });

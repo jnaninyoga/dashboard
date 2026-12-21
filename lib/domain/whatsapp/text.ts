@@ -42,6 +42,14 @@ export const TEXT_PROBLEM: Record<TextProblem, string> = {
 	unknown_field: "Remove the double braces {{ }}: use the buttons to add a field.",
 };
 
+/** The text as it's sent: no blank ends, and one empty line at most between two. */
+export function tidyText(body: string): string {
+	return body
+		.replace(/\r\n?/g, "\n")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
+
 /** What WhatsApp would refuse in a text, found before it's sent for review. */
 export function textProblem(body: string): TextProblem | null {
 	const segments = toSegments(body.trim());
