@@ -10,6 +10,7 @@ import { logServerError } from "@/lib/errors/server";
 import { Gender, type NewHealthLog } from "@/lib/types";
 import { studioDateString } from "@/lib/utils/time";
 import { clientSchema, PAYMENT_METHODS, type PaymentMethod } from "@/lib/validators";
+import { type ConsentChange, consentChangeSchema, recordConsent } from "@/lib/whatsapp/consent";
 import { db } from "@/services/database";
 import {
 	clients,
@@ -33,6 +34,18 @@ const getString = (formData: FormData, key: string) => {
 		? val.trim()
 		: null;
 };
+
+/**
+ * What the form's WhatsApp switch asks for, or null when she didn't touch it:
+ * saving another detail must not re-date an agreement or undo a Stop.
+ */
+function whatsappChange(formData: FormData): ConsentChange | null {
+	const answer = formData.get("whatsappOk");
+	if (answer === "no") return { agreed: false, stopped: false };
+	if (answer !== "yes") return null;
+	const parsed = consentChangeSchema.safeParse({ agreed: true, how: formData.get("whatsappOkHow") });
+	return parsed.success ? parsed.data : { agreed: true, how: "in_person" };
+}
 
 export async function createClientAction(
 	_prevState: unknown,
@@ -159,6 +172,9 @@ export async function createClientAction(
 
 			const newClientId = clientWithId[0].id;
 
+			const agreement = whatsappChange(formData);
+			if (agreement) await recordConsent(phone, agreement, tx);
+
 			const logsToInsert: NewHealthLog[] = [];
 			const nowStr = studioDateString();
 
@@ -276,6 +292,9 @@ export async function updateClientAction(
 					intakeData: parsed.data.intakeData || {},
 				})
 				.where(eq(clients.id, id));
+
+			const agreement = whatsappChange(formData);
+			if (agreement) await recordConsent(parsed.data.phone, agreement, tx);
 
 			const existingLogs = await tx.query.healthLogs.findMany({
 				where: eq(healthLogs.clientId, id),

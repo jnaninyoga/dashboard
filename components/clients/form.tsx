@@ -15,6 +15,7 @@ import { Form } from "@/components/ui/form";
 import { createClientAction, updateClientAction } from "@/lib/actions/clients/mutations";
 import { HEALTH_TEMPLATE, type HealthSection } from "@/lib/config/health";
 import { clientDraftKey } from "@/lib/domain/clients/draft";
+import { agreementToSave } from "@/lib/domain/whatsapp/consent";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { 
     type Discount, 
@@ -54,6 +55,8 @@ interface ClientFormProps {
     discounts: Discount[];
 	/** Where a new client comes from ("booking-<id>"): its draft is kept apart. */
 	draftSource?: string;
+	/** Since when this phone asked to stop WhatsApp messages. */
+	whatsappStoppedAt?: Date | null;
 }
 
 type Draft = { values: Partial<ClientFormValues>; step: number };
@@ -99,6 +102,7 @@ function ClientFormBody({
 	mode,
 	discounts,
 	draftSource,
+	whatsappStoppedAt,
 	draft,
 	draftReady,
 }: ClientFormProps & { draft: Draft | null; draftReady: boolean }) {
@@ -133,7 +137,9 @@ function ClientFormBody({
 			discountId: "",
 			consultationReason: "",
 			intakeData: {},
+			whatsappOk: false,
 			...initialData,
+			whatsappOkHow: initialData?.whatsappOkHow ?? "in_person",
 			// Ensure enums are set or undefined, not null
 			gender: initialData?.gender || undefined,
 			referralSource: initialData?.referralSource || undefined,
@@ -279,6 +285,15 @@ function ClientFormBody({
 				formData.append("initialPaymentMethod", values.initialPaymentMethod ?? "cash");
 			}
 
+			const agreement = agreementToSave(
+				{ phone: initialData?.phone, ok: initialData?.whatsappOk, how: initialData?.whatsappOkHow },
+				{ phone: values.phone, ok: values.whatsappOk, how: values.whatsappOkHow },
+			);
+			if (agreement) {
+				formData.append("whatsappOk", agreement);
+				formData.append("whatsappOkHow", values.whatsappOkHow ?? "in_person");
+			}
+
 			if (values.intakeData) {
 				Object.entries(values.intakeData).forEach(([key, val]) => {
 					if (val) formData.append(key, val);
@@ -320,7 +335,7 @@ function ClientFormBody({
 						submitLabel={mode === "create" ? "Add client" : "Save changes"}
 						mode={mode}
 					>
-						{currentStep === 0 ? <StepPersonalDetails form={form} discounts={discounts} /> : null}
+						{currentStep === 0 ? <StepPersonalDetails form={form} discounts={discounts} whatsappStoppedAt={whatsappStoppedAt} /> : null}
 						{currentStep === 1 ? (
 							<StepHealthWellness
 								form={form}

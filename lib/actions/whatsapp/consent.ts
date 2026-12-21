@@ -1,0 +1,77 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { requireUser } from "@/lib/auth/require-user";
+import { phoneKey } from "@/lib/domain/requests/phone";
+import { type ConsentState, consentState, type OkHow } from "@/lib/domain/whatsapp/consent";
+import { logServerError } from "@/lib/errors/server";
+import { type ConsentChange, consentChangeSchema, recordConsent } from "@/lib/whatsapp/consent";
+import { db } from "@/services/database";
+import { clients, whatsappPhones } from "@/services/database/schema";
+
+import { asc, eq } from "drizzle-orm";
+
+export type ClientWhatsapp = {
+	state: ConsentState;
+	okAt: Date | null;
+	okHow: OkHow | null;
+	stopAt: Date | null;
+	/** The other clients on this phone: what it agrees to counts for them too. */
+	sharedWith: { id: string; fullName: string }[];
+	phoneUsable: boolean;
+};
+
+/** Where a client's phone stands on WhatsApp messages, and who shares it. */
+export async function getClientWhatsappAction(
+	clientId: string,
+): Promise<{ data?: ClientWhatsapp; error?: string; ref?: string }> {
+	await requireUser();
+	try {
+		// Phones are kept as she typed them, so they're compared by key here.
+		const everyone = await db
+			.select({ id: clients.id, fullName: clients.fullName, phone: clients.phone })
+			.from(clients)
+			.orderBy(asc(clients.fullName));
+		const client = everyone.find((one) => one.id === clientId);
+		if (!client) return { error: "This client isn't there any more" };
+		const key = phoneKey(client.phone);
+		if (!key) return { data: { state: "not_asked", okAt: null, okHow: null, stopAt: null, sharedWith: [], phoneUsable: false } };
+
+		const [row] = await db.select().from(whatsappPhones).where(eq(whatsappPhones.phoneKey, key));
+		return {
+			data: {
+				state: consentState(row),
+				okAt: row?.okAt ?? null,
+				okHow: row?.okHow ?? null,
+				stopAt: row?.stopAt ?? null,
+				sharedWith: everyone
+					.filter((one) => one.id !== clientId && phoneKey(one.phone) === key)
+					.map(({ id, fullName }) => ({ id, fullName })),
+				phoneUsable: true,
+			},
+		};
+	} catch (error) {
+		return { error: "Couldn't read the WhatsApp agreement", ref: logServerError("Reading a WhatsApp agreement", error) };
+	}
+}
+
+/** Records that a client's phone agreed, asked to stop, or was never asked after all. */
+export async function setPhoneConsentAction(
+	clientId: string,
+	change: ConsentChange,
+): Promise<{ success?: true; error?: string; ref?: string }> {
+	await requireUser();
+	const parsed = consentChangeSchema.safeParse(change);
+	if (!parsed.success) return { error: "Say how they agreed" };
+	try {
+		const [client] = await db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, clientId));
+		if (!client) return { error: "This client isn't there any more" };
+		if (!(await recordConsent(client.phone, parsed.data))) return { error: "This phone can't receive WhatsApp" };
+	} catch (error) {
+		return { error: "Couldn't save the agreement", ref: logServerError("Saving a WhatsApp agreement", error) };
+	}
+	revalidatePath("/clients", "layout");
+	revalidatePath("/messages", "layout");
+	return { success: true };
+}

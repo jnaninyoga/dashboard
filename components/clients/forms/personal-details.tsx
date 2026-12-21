@@ -1,4 +1,4 @@
-import { UseFormReturn } from "react-hook-form";
+import { UseFormReturn, useWatch } from "react-hook-form";
 import { getCountries } from "react-phone-number-input";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import {
 	FormControl,
+	FormDescription,
 	FormField,
 	FormItem,
 	FormLabel,
@@ -32,9 +33,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { shortDay } from "@/lib/domain/clients/card";
+import { OK_HOW } from "@/lib/domain/whatsapp/consent";
 import { type Discount, Gender, ReferralSource } from "@/lib/types";
 import { formatMoney } from "@/lib/utils/currency";
+import { studioDateString } from "@/lib/utils/time";
 import { cn } from "@/lib/utils/ui";
 import type { ClientFormValues } from "@/lib/validators";
 
@@ -47,13 +52,16 @@ import {
 interface StepPersonalDetailsProps {
 	form: UseFormReturn<ClientFormValues>;
 	discounts: Discount[];
+	whatsappStoppedAt?: Date | null;
 }
 
 export function StepPersonalDetails({
 	form,
 	discounts,
+	whatsappStoppedAt,
 }: StepPersonalDetailsProps) {
-	
+	const agrees = useWatch({ control: form.control, name: "whatsappOk" });
+
 	return (
 		<div className="space-y-6">
 			<Card>
@@ -63,7 +71,7 @@ export function StepPersonalDetails({
 						Basic information to identify and contact the client.
 					</CardDescription>
 				</CardHeader>
-				<CardContent className="grid gap-4 sm:grid-cols-2">
+				<CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
 					<FormField
 						control={form.control}
 						name="fullName"
@@ -227,6 +235,53 @@ export function StepPersonalDetails({
 							</FormItem>
 						)}
 					/>
+					<div className="grid gap-4 py-2 sm:col-span-2 sm:grid-cols-2">
+						<FormField
+							control={form.control}
+							name="whatsappOk"
+							render={({ field }) => (
+								<FormItem className="flex items-start gap-3">
+									<FormControl>
+										<Switch checked={!!field.value} onCheckedChange={field.onChange} className="mt-0.5" />
+									</FormControl>
+									<div className="grid gap-1">
+										<FormLabel className="leading-snug">Agrees to WhatsApp messages</FormLabel>
+										<FormDescription>
+											{whatsappStoppedAt
+												? `They asked to stop on ${shortDay(studioDateString(new Date(whatsappStoppedAt)))}. Turn this on only if they said yes again since.`
+												: "Only if they told you yes. It counts for everyone on this phone."}
+										</FormDescription>
+									</div>
+								</FormItem>
+							)}
+						/>
+						{agrees ? (
+							<FormField
+								control={form.control}
+								name="whatsappOkHow"
+								render={({ field }) => (
+									<FormItem>
+										<FormLabel>How they agreed</FormLabel>
+										<Select onValueChange={field.onChange} value={field.value}>
+											<FormControl>
+												<SelectTrigger className="w-full">
+													<SelectValue />
+												</SelectTrigger>
+											</FormControl>
+											<SelectContent>
+												{Object.entries(OK_HOW).map(([how, label]) => (
+													<SelectItem key={how} value={how}>
+														{label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+										<FormMessage />
+									</FormItem>
+								)}
+							/>
+						) : null}
+					</div>
 					<FormField
 						control={form.control}
 						name="address"
@@ -253,7 +308,7 @@ export function StepPersonalDetails({
 					<CardTitle>Professional Context</CardTitle>
 					<CardDescription>Status and referral details.</CardDescription>
 				</CardHeader>
-				<CardContent className="grid gap-4 sm:grid-cols-2">
+				<CardContent className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
 					<FormField
 						control={form.control}
 						name="discountId"

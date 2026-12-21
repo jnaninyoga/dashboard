@@ -85,6 +85,9 @@ export const clientSchema = createInsertSchema(clients, {
 		initialProductId: z.string().optional(),
 		// How the first membership was paid.
 		initialPaymentMethod: z.enum(PAYMENT_METHODS).optional(),
+		// Whether whoever holds this phone agreed to WhatsApp messages, and how.
+		whatsappOk: z.boolean().optional(),
+		whatsappOkHow: z.enum(["in_person", "whatsapp", "form"]).optional(),
 	});
 
 export type ClientFormValues = z.infer<typeof clientSchema>;
