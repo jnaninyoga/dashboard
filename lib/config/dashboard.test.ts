@@ -31,6 +31,11 @@ describe("navigation", () => {
 		expect(today.items.map((item) => item.url)).toEqual(["/", "/check-in", "/bookings"]);
 	});
 
+	it("puts her messages with the clients who get them", () => {
+		const studio = dashboardConfig.sections.find((s) => s.label === "Studio")!;
+		expect(studio.items.map((item) => item.url)).toEqual(["/schedule", "/clients", "/messages"]);
+	});
+
 	it("is grouped in her words, with no admin group names", () => {
 		expect(dashboardConfig.sections.map((s) => s.label)).toEqual(["Today", "Studio", "Billing", "Price list"]);
 	});

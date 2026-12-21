@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fieldsUsed, fillText, fromSegments, textProblem, tidyText, toSegments } from "./text";
+import { fieldsUsed, fillText, fromSegments, textProblem, tidyText, toSegments, toStyled } from "./text";
 
 const hello = "Bonjour {{first_name}}, à bientôt.";
 
@@ -51,4 +51,20 @@ it("fills the fields in", () => {
 
 it("tidies a text the way WhatsApp takes it: no blank ends, one empty line at most", () => {
 	expect(tidyText("  Bonjour,\r\n\r\n\r\n\r\nÀ bientôt. \n")).toBe("Bonjour,\n\nÀ bientôt.");
+});
+
+describe("toStyled", () => {
+	it("shows WhatsApp's own marks the way a phone does", () => {
+		expect(toStyled("Cours *samedi* à _10 h_, plus ~dimanche~")).toEqual([
+			{ text: "Cours " },
+			{ text: "samedi", style: "bold" },
+			{ text: " à " },
+			{ text: "10 h", style: "italic" },
+			{ text: ", plus " },
+			{ text: "dimanche", style: "strike" },
+		]);
+	});
+	it("leaves marks that aren't around whole words", () => {
+		for (const text of ["2*3*4", "* pas gras *", "mon_nom_ici", "un * seul"]) expect(toStyled(text)).toEqual([{ text }]);
+	});
 });

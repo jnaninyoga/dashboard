@@ -6,16 +6,17 @@ import { useRouter } from "next/navigation";
 
 import { DocumentSection } from "@/components/b2b/documents/document-section";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AgreedMenu } from "@/components/whatsapp/agreed-menu";
+import { PHONE_STATUS, StatusChip } from "@/components/whatsapp/status-chip";
 import { type ClientWhatsapp, setPhoneConsentAction } from "@/lib/actions/whatsapp/consent";
 import { shortDay } from "@/lib/domain/clients/card";
-import { type ConsentState, OK_HOW, type OkHow } from "@/lib/domain/whatsapp/consent";
+import { type ConsentState, type OkHow } from "@/lib/domain/whatsapp/consent";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { studioDateString } from "@/lib/utils/time";
 import { cn } from "@/lib/utils/ui";
 import { type ConsentChange } from "@/lib/whatsapp/consent";
 
-import { ArrowDown2, Whatsapp } from "iconsax-reactjs";
+import { MessageAdd, Whatsapp } from "iconsax-reactjs";
 
 const ICON: Record<ConsentState, string> = {
 	agreed: "bg-primary/8 text-primary",
@@ -37,27 +38,6 @@ function answeredOn({ state, okAt, okHow, stopAt }: ClientWhatsapp): string | nu
 	if (!at) return null;
 	const day = shortDay(studioDateString(new Date(at)));
 	return state === "agreed" && okHow ? `${day}, ${HOW_AFTER_DATE[okHow]}` : day;
-}
-
-/** "They agreed", then how: one tap more, and the agreement can be shown later. */
-function AgreedMenu({ label, disabled, onPick }: { label: string; disabled: boolean; onPick: (how: OkHow) => void }) {
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button size="sm" className="h-10 rounded-xl" disabled={disabled}>
-					{label}
-					<ArrowDown2 size={16} aria-hidden />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start">
-				{(Object.keys(OK_HOW) as OkHow[]).map((how) => (
-					<DropdownMenuItem key={how} className="min-h-10" onSelect={() => onPick(how)}>
-						{OK_HOW[how]}
-					</DropdownMenuItem>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
 }
 
 /** Whether her WhatsApp messages can go to this client's phone, and who else holds it. */
@@ -87,7 +67,7 @@ export function WhatsappSection({ clientId, whatsapp }: { clientId: string; what
 		);
 	}
 
-	const { state, sharedWith } = whatsapp;
+	const { state, sharedWith, messages } = whatsapp;
 	const [title, detail] = SUMMARY[state];
 	const answered = answeredOn(whatsapp);
 
@@ -122,7 +102,14 @@ export function WhatsappSection({ clientId, whatsapp }: { clientId: string; what
 					</div>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					{state === "agreed" ? null : (
+					{state === "agreed" ? (
+						<Button asChild size="sm" className="h-10 rounded-xl">
+							<Link href={`/messages?new=1&to=${clientId}`}>
+								<MessageAdd size={18} aria-hidden />
+								Send a message
+							</Link>
+						</Button>
+					) : (
 						<AgreedMenu label={state === "stopped" ? "They agreed again" : "They agreed"} disabled={pending} onPick={agreed} />
 					)}
 					{state === "stopped" ? null : (
@@ -148,6 +135,27 @@ export function WhatsappSection({ clientId, whatsapp }: { clientId: string; what
 						</Button>
 					) : null}
 				</div>
+				{messages.length ? (
+					<div className="-mx-5 -mb-4 border-t">
+						<h3 className="px-5 pt-3 pb-1 font-sans text-sm font-semibold">Last messages</h3>
+						<ul className="divide-y divide-border/60">
+							{messages.map((message) => (
+								<li key={message.sendId}>
+									<Link
+										href={`/messages/${message.sendId}`}
+										className="grid gap-1.5 px-5 py-3 transition-colors outline-none last:rounded-b-2xl hover:bg-muted/60 focus-visible:bg-muted/60"
+									>
+										<span className="line-clamp-2 text-sm text-foreground">{message.text}</span>
+										<span className="flex items-center justify-between gap-3">
+											<StatusChip {...PHONE_STATUS[message.status]} />
+											<span className="text-sm text-muted-foreground tabular-nums">{shortDay(studioDateString(new Date(message.createdAt)))}</span>
+										</span>
+									</Link>
+								</li>
+							))}
+						</ul>
+					</div>
+				) : null}
 			</div>
 		</DocumentSection>
 	);

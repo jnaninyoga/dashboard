@@ -11,7 +11,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { CalendarAdd, CardAdd, DocumentText1, type Icon, UserAdd } from "iconsax-reactjs";
+import { CalendarAdd, CardAdd, DocumentText1, type Icon, MessageAdd, UserAdd } from "iconsax-reactjs";
 
 type QuickActions = { openNewSession: () => void };
 
@@ -73,7 +73,7 @@ function ActionItem({
 	);
 }
 
-/** The four things she starts most often, for a "New" menu. */
+/** The five things she starts most often, for a "New" menu. */
 export function QuickActionItems({ onChoose }: { onChoose?: () => void }) {
 	const { openNewSession } = useQuickActions();
 	return (
@@ -89,6 +89,7 @@ export function QuickActionItems({ onChoose }: { onChoose?: () => void }) {
 			/>
 			<ActionItem icon={UserAdd} title="Add client" hint="A new student" href="/clients/add" onSelect={onChoose} />
 			<ActionItem icon={CardAdd} title="Sell a card" hint="Pick the client, then Wallet" href="/clients" onSelect={onChoose} />
+			<ActionItem icon={MessageAdd} title="Message" hint="WhatsApp to a list of clients" href="/messages?new=1" onSelect={onChoose} />
 			<ActionItem
 				icon={DocumentText1}
 				title="New quotation"

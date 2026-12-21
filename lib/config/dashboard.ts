@@ -8,6 +8,7 @@ import {
 	Home2,
 	type Icon,
 	MenuBoard,
+	Message,
 	Notification,
 	People,
 	ReceiptText,
@@ -47,6 +48,8 @@ export const dashboardConfig = {
 			items: [
 				{ title: "Schedule", url: "/schedule", icon: Calendar },
 				{ title: "Clients", url: "/clients", icon: People },
+				// WhatsApp to a list of clients.
+				{ title: "Messages", url: "/messages", icon: Message },
 			],
 		},
 		{

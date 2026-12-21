@@ -81,7 +81,7 @@ const TIER_LIMITS: Record<string, number> = {
 /** The number as Meta shows it, and how many different people it may write to in 24 hours. */
 export async function readPhoneNumber(
 	creds: WaCredentials,
-	deps: Deps = {},
+	deps: Deps & { timeoutMs?: number } = {},
 ): Promise<{ displayPhone: string; displayName: string; limitPerDay: number | null }> {
 	const number = await graph<{ display_phone_number?: string; verified_name?: string; messaging_limit_tier?: string }>(
 		creds.phoneNumberId,
@@ -89,6 +89,7 @@ export async function readPhoneNumber(
 			token: creds.token,
 			query: { fields: "display_phone_number,verified_name,messaging_limit_tier" },
 			fetch: deps.fetch,
+			timeoutMs: deps.timeoutMs,
 		},
 	);
 	return {

@@ -7,12 +7,15 @@ import { phoneKey } from "@/lib/domain/requests/phone";
 import { type ConsentState, consentState, type OkHow } from "@/lib/domain/whatsapp/consent";
 import { type MessageStatus } from "@/lib/domain/whatsapp/delivery";
 import { fillText } from "@/lib/domain/whatsapp/text";
+import { withoutVisitorData } from "@/lib/errors/redact";
 import { logServerError } from "@/lib/errors/server";
+import { loadConsent } from "@/lib/whatsapp/audience-data";
 import { type ConsentChange, consentChangeSchema, recordConsent } from "@/lib/whatsapp/consent";
 import { db } from "@/services/database";
 import { clients, whatsappMessages, whatsappPhones, whatsappSends } from "@/services/database/schema";
 
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { z } from "zod";
 
 export type ClientWhatsapp = {
 	state: ConsentState;
@@ -97,4 +100,32 @@ export async function setPhoneConsentAction(
 	revalidatePath("/clients", "layout");
 	revalidatePath("/messages", "layout");
 	return { success: true };
+}
+
+const agreedSchema = z.object({ clientIds: z.array(z.uuid()).min(1).max(1000), how: z.enum(["in_person", "whatsapp", "form"]) });
+
+/**
+ * Records that several clients told her yes the same way, from New message.
+ * A phone that asked to stop is skipped: only its own page can undo that.
+ */
+export async function markAgreedAction(
+	clientIds: string[],
+	how: OkHow,
+): Promise<{ data?: { phones: number }; error?: string; ref?: string }> {
+	await requireUser();
+	const parsed = agreedSchema.safeParse({ clientIds, how });
+	if (!parsed.success) return { error: "Say who agreed, and how" };
+	try {
+		const picked = await db.select({ phone: clients.phone }).from(clients).where(inArray(clients.id, parsed.data.clientIds));
+		const phones = new Map(picked.flatMap(({ phone }) => (phoneKey(phone) ? [[phoneKey(phone)!, phone] as const] : [])));
+		const known = await loadConsent([...phones.keys()]);
+		const asked = [...phones].filter(([key]) => consentState(known.get(key)) !== "stopped");
+		await db.transaction(async (tx) => {
+			for (const [, phone] of asked) await recordConsent(phone, { agreed: true, how: parsed.data.how }, tx);
+		});
+		revalidatePath("/clients", "layout");
+		return { data: { phones: asked.length } };
+	} catch (error) {
+		return { error: "Couldn't save the agreements", ref: logServerError("Saving WhatsApp agreements", withoutVisitorData(error)) };
+	}
 }

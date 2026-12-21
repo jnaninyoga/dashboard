@@ -5,16 +5,18 @@ import { after } from "next/server";
 
 import { requireUser } from "@/lib/auth/require-user";
 import { phoneKey } from "@/lib/domain/requests/phone";
+import { receivedLabel } from "@/lib/domain/requests/received";
 import {
 	type Candidate,
-	estimateCost,
 	groupByPhone,
 	type LeftOut,
 	matchesPreset,
 	type Preset,
 	type Recipient,
 } from "@/lib/domain/whatsapp/audience";
+import { limitProblem } from "@/lib/domain/whatsapp/audience-words";
 import { consentState } from "@/lib/domain/whatsapp/consent";
+import { type Language } from "@/lib/domain/whatsapp/copy";
 import { GRAPH_PROBLEM, type MessageStatus } from "@/lib/domain/whatsapp/delivery";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 import { withoutVisitorData } from "@/lib/errors/redact";
@@ -22,7 +24,7 @@ import { logServerError } from "@/lib/errors/server";
 import { studioDateString } from "@/lib/utils/time";
 import { type WhatsappMessageInput, whatsappMessageSchema } from "@/lib/validators/whatsapp";
 import { loadCandidates, loadConsent } from "@/lib/whatsapp/audience-data";
-import { loadConnection, markConnectionLapsed } from "@/lib/whatsapp/connection";
+import { loadConnection, markConnectionLapsed, type WhatsappConnection } from "@/lib/whatsapp/connection";
 import { checkTemplate, deliverSend, resumeSend, stopSend } from "@/lib/whatsapp/send";
 import { ensureTemplate, Refused } from "@/lib/whatsapp/templates";
 import { db } from "@/services/database";
@@ -122,21 +124,47 @@ export type Composer = {
 	limitPerDay: number | null;
 	usedToday: number;
 	lists: ClientListChoice[];
+	/** What the form starts with: blank, for one client, or an earlier message to change or use again. */
+	start: { text: string; language: Language; clients: ClientChoice[] };
 };
 
-/** What the New message form needs to know when it opens. */
-export async function getComposerAction(): Promise<{ data?: Composer } & Failed> {
+/** The form opens without the daily limit when Meta takes longer than this. */
+const LIMIT_WAIT_MS = 3000;
+
+async function startingFrom({ to, from }: { to?: string; from?: string }): Promise<Composer["start"]> {
+	const blank = { text: "", language: "fr" as const, clients: [] };
+	if (from && z.uuid().safeParse(from).success) {
+		const [earlier] = await db
+			.select({ text: whatsappSends.text, language: whatsappTemplates.language })
+			.from(whatsappSends)
+			.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+			.where(eq(whatsappSends.id, from));
+		if (!earlier) return blank;
+		const phones = await db.select({ clientIds: whatsappMessages.clientIds }).from(whatsappMessages).where(eq(whatsappMessages.sendId, from));
+		return { ...earlier, clients: (await loadCandidates(phones.flatMap((phone) => phone.clientIds))).map(choice) };
+	}
+	if (to && z.uuid().safeParse(to).success) return { ...blank, clients: (await loadCandidates([to])).map(choice) };
+	return blank;
+}
+
+/** What the New message form needs to know when it opens, for a client (`to`) or from an earlier message (`from`). */
+export async function getComposerAction(origin: { to?: string; from?: string } = {}): Promise<{ data?: Composer } & Failed> {
 	await requireUser();
 	try {
-		const [connection, used, lists] = await Promise.all([loadConnection(), phonesToday(), getClientListsAction()]);
+		const [connection, used, lists, start] = await Promise.all([
+			loadConnection(),
+			phonesToday(),
+			getClientListsAction(),
+			startingFrom(origin),
+		]);
 		if (lists.error) return { error: lists.error, ref: lists.ref };
-		const known = { usedToday: used.size, lists: lists.data ?? [] };
+		const known = { usedToday: used.size, lists: lists.data ?? [], start };
 		if (!connection) return { data: { ...known, connection: null, limitPerDay: null } };
 		let limitPerDay: number | null = null;
 		let lapsed = connection.brokenAt !== null;
 		if (!lapsed) {
 			// Without Meta's answer she can still write; the limit is checked again on sending.
-			const number = await readPhoneNumber(connection).catch((error: unknown) => {
+			const number = await readPhoneNumber(connection, { timeoutMs: LIMIT_WAIT_MS }).catch((error: unknown) => {
 				if (error instanceof GraphError && (error.kind === "lapsed" || error.kind === "permission")) lapsed = true;
 				return null;
 			});
@@ -159,11 +187,8 @@ async function audienceOf(clientIds: string[], text: string) {
 export type AudiencePreview = {
 	recipients: Recipient[];
 	leftOut: LeftOut[];
-	/** The clients who get it, on however many phones. */
-	clientCount: number;
-	cost: { usd: number; foreign: number };
-	/** Phones not written to yet in the last 24 hours, which count towards the daily limit. */
-	newPhones: number;
+	/** The recipients already written to in the last 24 hours, who don't count towards the daily limit again. */
+	writtenToday: string[];
 };
 
 /** Who gets the message as it's written now, and who doesn't, with why. */
@@ -177,9 +202,7 @@ export async function previewAudienceAction(input: { clientIds: string[]; text: 
 			data: {
 				recipients,
 				leftOut,
-				clientCount: recipients.reduce((sum, recipient) => sum + recipient.clientIds.length, 0),
-				cost: estimateCost(recipients),
-				newPhones: recipients.filter((recipient) => !used.has(recipient.phoneKey)).length,
+				writtenToday: recipients.flatMap(({ phoneKey: key }) => (used.has(key) ? [key] : [])),
 			},
 		};
 	} catch (error) {
@@ -216,10 +239,9 @@ export async function sendWhatsappAction(
 		}
 
 		const [{ limitPerDay }, used] = await Promise.all([readPhoneNumber(connection), phonesToday()]);
-		const room = limitPerDay === null ? null : Math.max(0, limitPerDay - used.size);
-		if (room !== null && recipients.filter((recipient) => !used.has(recipient.phoneKey)).length > room) {
-			return { error: `WhatsApp lets you reach ${room} more ${room === 1 ? "phone" : "phones"} today.` };
-		}
+		const newPhones = recipients.filter((recipient) => !used.has(recipient.phoneKey)).length;
+		const tooMany = limitProblem(newPhones, { limitPerDay, usedToday: used.size });
+		if (tooMany) return { error: tooMany };
 
 		const template = await ensureTemplate(connection, { body: text, language });
 		const status = await db.transaction(async (tx) => {
@@ -300,6 +322,8 @@ export type SendSummary = {
 	/** Approved, but waiting for the morning. */
 	approved: boolean;
 	createdAt: Date;
+	/** The same in studio time: "Today 9:41". */
+	written: string;
 	counts: SendCounts;
 	/** Why it was refused, or why it stopped with phones left. */
 	refusedReason: string | null;
@@ -313,6 +337,7 @@ const summary = (send: WhatsappSend, verdict: WhatsappTemplate["status"], tally:
 	status: send.status,
 	approved: verdict === "approved",
 	createdAt: send.createdAt,
+	written: receivedLabel(send.createdAt),
 	counts: { ...NONE, ...Object.fromEntries(tally.map(({ status, n }) => [status, n])) },
 	refusedReason: send.refusedReason,
 });
@@ -359,9 +384,19 @@ export type SendRow = {
 	phone: string;
 	status: MessageStatus;
 	error: string | null;
-	updatedAt: Date;
+	/** When that status came, in studio time. */
+	at: string;
 };
-export type SendDetail = SendSummary & { rows: SendRow[] };
+export type SendDetail = SendSummary & {
+	language: Language;
+	/** Whether the message carries the button to her own number. */
+	mode: WhatsappConnection["mode"];
+	/** Phones are left and nothing has moved for a while: whatever was sending it has stopped. */
+	stalled: boolean;
+	rows: SendRow[];
+};
+
+const STALLED_MS = 5 * 60 * 1000;
 
 /** One message, phone by phone. */
 export async function getSendAction(id: string): Promise<{ data?: SendDetail } & Failed> {
@@ -383,14 +418,15 @@ export async function getSendAction(id: string): Promise<{ data?: SendDetail } &
 			.where(inArray(clients.id, [...new Set(messages.flatMap((message) => message.clientIds))]));
 		const names = new Map(people.map((client) => [client.id, client.fullName]));
 
+		const connection = await loadConnection();
 		// Meta tells us by webhook. In case it got lost, opening the page asks too.
 		if (send.status === "waiting_approval" && template.status === "pending") {
 			inBackground(async () => {
-				const connection = await loadConnection();
 				if (connection && !connection.brokenAt) await checkTemplate(connection, template);
 			});
 		}
 
+		const lastMove = Math.max(...messages.map((message) => message.updatedAt.getTime()));
 		const tally = Object.entries(Object.groupBy(messages, (message) => message.status)).map(([status, of]) => ({
 			status: status as MessageStatus,
 			n: of.length,
@@ -398,6 +434,9 @@ export async function getSendAction(id: string): Promise<{ data?: SendDetail } &
 		return {
 			data: {
 				...summary(send, template.status, tally),
+				language: template.language,
+				mode: connection?.mode ?? "own_number",
+				stalled: send.status === "sending" && Date.now() - lastMove > STALLED_MS,
 				rows: messages
 					.map(({ id: rowId, phone, status, error, updatedAt, clientId, clientIds }) => ({
 						id: rowId,
@@ -405,7 +444,7 @@ export async function getSendAction(id: string): Promise<{ data?: SendDetail } &
 						phone,
 						status,
 						error,
-						updatedAt,
+						at: receivedLabel(updatedAt),
 					}))
 					.sort((a, b) => (a.names[0] ?? "").localeCompare(b.names[0] ?? "")),
 			},

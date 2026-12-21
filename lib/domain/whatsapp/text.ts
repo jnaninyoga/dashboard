@@ -66,3 +66,22 @@ export function fillText(body: string, values: Partial<Record<FieldKey, string>>
 		.map((segment) => (segment.type === "text" ? segment.text : (values[segment.key] ?? "")))
 		.join("");
 }
+
+export type Styled = { text: string; style?: "bold" | "italic" | "strike" };
+
+const STYLES = { "*": "bold", _: "italic", "~": "strike" } as const;
+/** WhatsApp's marks count only around whole words: "2*3*4" stays as typed. */
+const MARKED = /(?<![\p{L}\p{N}*_~])([*_~])(?!\s)([^*_~\n]+)(?<!\s)\1(?![\p{L}\p{N}*_~])/gu;
+
+/** *Bold*, _italic_ and ~struck~, as a phone shows them. */
+export function toStyled(text: string): Styled[] {
+	const parts: Styled[] = [];
+	let from = 0;
+	for (const match of text.matchAll(MARKED)) {
+		if (match.index > from) parts.push({ text: text.slice(from, match.index) });
+		parts.push({ text: match[2], style: STYLES[match[1] as keyof typeof STYLES] });
+		from = match.index + match[0].length;
+	}
+	if (from < text.length) parts.push({ text: text.slice(from) });
+	return parts;
+}

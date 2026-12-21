@@ -14,6 +14,11 @@ const family = [
 	{ id: "2", fullName: "Adam Benali" },
 ];
 
+const messages: ClientWhatsapp["messages"] = [
+	{ sendId: "a", text: "Bonjour Salma, il vous reste 3 séances sur Carte 10, valable jusqu'au 15 janvier.", status: "read", createdAt: new Date("2026-12-18T10:00:00Z") },
+	{ sendId: "b", text: "Cours annulé ce soir, désolée !", status: "delivered", createdAt: new Date("2026-12-10T10:00:00Z") },
+];
+
 /** WhatsApp: the connection and a phone's agreement, in each state. */
 export function WhatsappDemo() {
 	return (
@@ -29,7 +34,7 @@ export function WhatsappDemo() {
 				<WhatsappSection clientId={client} whatsapp={phone} />
 				<WhatsappSection
 					clientId={client}
-					whatsapp={{ ...phone, state: "agreed", okAt: new Date("2026-12-03T10:00:00Z"), okHow: "in_person", sharedWith: family }}
+					whatsapp={{ ...phone, state: "agreed", okAt: new Date("2026-12-03T10:00:00Z"), okHow: "in_person", sharedWith: family, messages }}
 				/>
 				<WhatsappSection clientId={client} whatsapp={{ ...phone, state: "stopped", stopAt: new Date("2026-12-05T10:00:00Z") }} />
 				<WhatsappSection clientId={client} whatsapp={{ ...phone, phoneUsable: false }} />
