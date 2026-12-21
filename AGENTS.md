@@ -37,10 +37,11 @@ This is the command center for one person: Ouarda, who runs the JnaninYoga studi
 
 | Path | What |
 | --- | --- |
-| `app/(dashboard)/` | Signed-in pages: home, bookings, schedule, check-in, clients, b2b, price-list, settings |
-| `app/api/public/v1/` | The only signed-out API: what the website (jnaninyoga.com) calls (see Public API) |
+| `app/(dashboard)/` | Signed-in pages: home, bookings, schedule, check-in, clients, messages, b2b, price-list, settings |
+| `app/api/public/v1/` | What the website (jnaninyoga.com) calls, signed out (see Public API) |
+| `app/api/whatsapp/webhook/` | What Meta calls (see Public API) |
 | `app/dev/playground/` | Dev-only page rendering the primitives and real forms without sign-in |
-| `lib/domain/` | Business rules as pure, unit-tested functions (billing, clients, price-list, schedule) |
+| `lib/domain/` | Business rules as pure, unit-tested functions (billing, clients, price-list, schedule, whatsapp) |
 | `lib/actions/` | Server actions: load, check, write; they call into `lib/domain/` |
 | `lib/validators/` | Zod schemas shared by forms and actions |
 | `lib/utils/time.ts`, `currency.ts` | Studio time and money; use these, never ad-hoc formatting |
@@ -73,6 +74,16 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 
 **Participants' words.** After an outdoor session, what participants wrote about it (a few lines, a poem, a photo of a page of their notebook) goes on its page, section "Participants' words" (`participant_words`, rules in `lib/domain/events/words.ts`, actions in `lib/actions/participant-words.ts`), and the website shows it on the event's page in the order she added them. Each keeps its text as written, line breaks included, in French, English or Arabic; a poem's lines stay whole on the site, so each is at most 60 characters. A translation into each website language it isn't written in is optional (Google Translate is a tap away); without one, that page shows the words alone. The credit is a name or initials only with the writer's agreement; empty, the site says "a participant". Its optional photo is resized in her browser like the session's. Every change rebuilds the site when it shows the session, once even when a photo follows the words.
 
+**WhatsApp messages** (Messages, `/messages`; design in `docs/specs/whatsapp-messages.md`). She writes one text and it goes to a list of clients, each in their own chat, through Meta's Cloud API. It only sends: her conversations stay in her WhatsApp Business app, and the dashboard stores none of them.
+
+- A phone agrees, not a client (`whatsapp_phones`, by `phoneKey`): a mother and her children on one number share one agreement, one Stop and one message, filled in for the oldest who has every field the text uses. Nothing goes to a phone that hasn't agreed or asked to stop, and that's checked again just before each message. A client form saved with the switch untouched never re-dates an agreement or undoes a Stop (`agreementToSave`).
+- Fields are stored as `{{first_name}}`, but she only ever sees chips (`FieldEditor`). A client with no value for a field is left out, with the reason; no message goes out with a hole in it.
+- Meta reviews every new text (minutes to a day) as a template. The same text, language and buttons on the same account reuse the approved one (`templateFingerprint`). A send waits for the verdict and goes out by itself, except between 21:00 and 9:00 studio time, when it waits for the morning (`maySendUnasked`).
+- **The sending lock:** outside the production deploy (`VERCEL_ENV`), only the phones in `WHATSAPP_TEST_RECIPIENTS` get anything (`maySendTo`). Never loosen it to test.
+- Each phone is claimed in the database before Meta is called, so a send that resumes never writes to anyone twice (`deliverSend`). One left halfway counts as "not confirmed" and is never retried.
+- Tokens are sealed with `META_TOKEN_KEY` and never leave the server. Never log a phone or a token: pass errors through `withoutVisitorData`.
+- The daily cron `/api/cron/whatsapp` (9:00 UTC) picks up what a night, a lost webhook or an interrupted run left behind.
+
 **Money.** Currency is MAD (the ISO code, not "DH"). Show prices only through `<Money>` (`components/money.tsx`) or `formatMoney`. Parse typed amounts with `parseAmountInput`: Ouarda types French decimals, and `500,50` once became `50050`. PDFs stay in French.
 
 **Time.** Studio time is `Africa/Casablanca`, handled through `lib/utils/time.ts`. Never hard-code the offset: Morocco moved from UTC+1 to UTC+0 on 2026-09-20, and older Node builds (for example 24.12) still carry the old rule. Tests must use dates that every version of the time-zone data agrees on, such as June 2026 (UTC+1) or Ramadan (UTC+0).
@@ -92,7 +103,7 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 
 ## Public API
 
-`app/api/public/v1/` is the dashboard's only signed-out surface, called by the website (repo `jnaninyoga/jnaninyoga`, a static site on Cloudflare Pages). The spec is [docs/specs/website-from-the-command-center.md](docs/specs/website-from-the-command-center.md).
+`app/api/public/v1/` is what the website calls signed out (repo `jnaninyoga/jnaninyoga`, a static site on Cloudflare Pages). The spec is [docs/specs/website-from-the-command-center.md](docs/specs/website-from-the-command-center.md). The only other signed-out address is Meta's webhook, at the end of this list.
 
 - `proxy.ts` lets `/api/public/` through; the route guards itself. `POST /requests` checks, in order: the `WEBSITE_ORIGINS` allowlist (CORS), the honeypot and fill time, the form's fields, that `TURNSTILE_SECRET` is set, a rate limit per hashed IP, Turnstile (action `booking`, the website's hostnames), then whether it is an identical resend (same phone, name, choice and message within 10 minutes). Bots and resends are told it worked; only then is it saved.
 - Its helpers live in plain modules (`lib/requests/`, `lib/website/`, `lib/notifications/`), never in `"use server"` files: every export of a `"use server"` file is an endpoint anyone can call.
@@ -101,6 +112,7 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 - `GET /site` is what the website builds from (`lib/website/site-data.ts`): Studio hours (open days grouped by the same periods) with their words, the cards on the site, published events with their participants' words (never a photo's bytes). Nothing private goes in it. `GET /api/cron/rebuild-website` needs `Authorization: Bearer $CRON_SECRET`; the proxy lets `/api/cron/` through for it.
 - Phone subscriptions only accept the browsers' push services (`isPushServiceEndpoint`), because the server posts to them.
 - Locally the website's dev server takes port 3000, so the dashboard runs on 3001 (`pnpm dev` and `pnpm start` use it); set `WEBSITE_ORIGINS=http://localhost:3000` and Cloudflare's always-pass test secret `1x0000000000000000000000000000000AA` (accepted only outside production) in `.env.local`.
+- `/api/whatsapp/webhook` is where Meta reports deliveries, verdicts on texts, Stop and disconnections. Every POST must carry a valid `X-Hub-Signature-256` (`META_APP_SECRET`), and the event is saved before it's answered; a failure answers 500 so Meta sends it again. Events come twice and out of order, so every handler must bear both (`advanceStatus`).
 
 ## Dependencies
 

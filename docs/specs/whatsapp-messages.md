@@ -1,6 +1,6 @@
 # Design: send WhatsApp messages to a list of clients, from the dashboard
 
-Status: draft, 2026-12-10. Nothing is built.
+Status: slices 1 and 2 are built on `feat/whatsapp-messages` (2026-12-21), not released. Slice 3 (attachments) and her own number (section 9) follow; her number needs her Meta access.
 
 This is one of two projects that share the studio's Meta setup. The other is [instagram-and-facebook-posts.md](instagram-and-facebook-posts.md). The two networks have separate jobs:
 
