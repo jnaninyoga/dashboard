@@ -249,7 +249,6 @@ export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Deli
 			const batch = deps.batch ?? BATCH;
 			const messages = await claim(sendId, batch);
 			if (!messages.length) break;
-			const pace = new Promise((resolve) => setTimeout(resolve, (PACE_MS * messages.length) / BATCH));
 			// Someone can stop while a message waits for Meta's review: asked again here.
 			const phones = await db
 				.select()
@@ -261,6 +260,8 @@ export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Deli
 					),
 				);
 			const agreed = new Set(phones.filter((phone) => consentState(phone) === "agreed").map((phone) => phone.phoneKey));
+			// Counted from when they leave, or a slow lookup lets the next ones catch up.
+			const pace = new Promise((resolve) => setTimeout(resolve, (PACE_MS * messages.length) / BATCH));
 			const outcomes = await Promise.allSettled(
 				messages.map((message) => deliverOne(connection, found.template, message, header, agreed.has(message.phoneKey), deps)),
 			);

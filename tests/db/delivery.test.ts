@@ -13,7 +13,7 @@ import { settled } from "./stubs/next-server";
 import { pushed } from "./stubs/push";
 
 const conn = { mode: "own_number" as const, wabaId: "w", phoneNumberId: "p", displayPhone: "", displayName: "", token: "t", replyPhone: null };
-let calls: { to: string; fields: string }[] = [];
+let calls: { to: string; fields: string; at: number }[] = [];
 let answer: (n: number, to: string) => Response | Promise<Response> = (_n, to) => Response.json({ messages: [{ id: `w${to}-${Math.random()}` }] });
 let metaTemplate: unknown = { status: "PENDING", category: "MARKETING" };
 const ok = answer;
@@ -21,7 +21,7 @@ const err = (code: number) => Response.json({ error: { code, message: `no ${code
 const fake: typeof fetch = async (_, init) => {
 	if (init?.method !== "POST") return Response.json(metaTemplate);
 	const b = JSON.parse(String(init.body));
-	const n = calls.push({ to: b.to, fields: JSON.stringify(b.template.components[0].parameters.map((p: { text: string }) => p.text)) });
+	const n = calls.push({ at: Date.now(), to: b.to, fields: JSON.stringify(b.template.components[0].parameters.map((p: { text: string }) => p.text)) });
 	await new Promise((r) => setTimeout(r, 5));
 	return answer(n, b.to);
 };
@@ -198,12 +198,27 @@ it("outside production, a real client's phone stays in line", async () => {
 	check("and the send says it's paused", (await send(real.s.id)).status === "sending" && !!(await send(real.s.id)).refusedReason);
 });
 
+/** The most messages that left within any one second. */
+const busiest = () => Math.max(...calls.map(({ at }) => calls.filter((call) => call.at >= at && call.at < at + 1000).length));
+
 it("stays under what WhatsApp allows her own number", async () => {
 	await reset();
 	await saveConnection(conn, null);
 	const { s } = await make(25);
-	const began = Date.now();
 	await deliverSend(s.id);
-	const seconds = (Date.now() - began) / 1000;
-	check("25 phones take over a second: under 20 a second", calls.length === 25 && 25 / seconds < 20, seconds);
+	check("25 phones: never more than 20 in a second", calls.length === 25 && busiest() <= 20, busiest());
+
+	// Looking up who agreed takes 400 ms for the first ten: the next ones must not catch up.
+	const late = await make(25);
+	let locked = () => {};
+	const ready = new Promise<void>((resolve) => (locked = resolve));
+	const slow = db.transaction(async (tx) => {
+		await tx.execute(sql`lock table whatsapp_phones in access exclusive mode`);
+		locked();
+		await tx.execute(sql`select pg_sleep(0.4)`);
+	});
+	await ready;
+	await deliverSend(late.s.id);
+	await slow;
+	check("a slow database doesn't bunch them up", calls.length === 25 && busiest() <= 20, busiest());
 });
