@@ -1,24 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { ATTACHMENT_PROBLEM, fileName, inspectFile, MAX_FILE_BYTES, partsOf, sizeLabel } from "./attachment";
-
-const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
-const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-/** An MP4 box: its size, its name, what's in it. */
-const box = (name: string, ...inside: number[][]) => {
-	const content = inside.flat();
-	return [...u32(content.length + 8), ...ascii(name), ...content];
-};
-const track = (codec: string) =>
-	box("trak", box("mdia", box("minf", box("stbl", box("stsd", [0, 0, 0, 0], u32(1), box(codec, u32(0)))))));
-const video = (brand: string, ...codecs: string[]) =>
-	new Uint8Array([...box("ftyp", ascii(brand), u32(0)), ...box("mdat", ascii("hvc1 avc1 noise")), ...box("moov", ...codecs.map(track))]);
+import { ascii, box, jpeg, pdf, u32, video } from "./test-files";
 
 describe("inspectFile", () => {
 	it("goes by the bytes, not the name", () => {
-		expect(inspectFile(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]))).toEqual({ kind: "image", mime: "image/jpeg" });
+		expect(inspectFile(jpeg())).toEqual({ kind: "image", mime: "image/jpeg" });
 		expect(inspectFile(new Uint8Array([0x89, ...ascii("PNG"), 13, 10, 26, 10]))).toEqual({ kind: "image", mime: "image/png" });
-		expect(inspectFile(new Uint8Array(ascii("%PDF-1.7\n")))).toEqual({ kind: "document", mime: "application/pdf" });
+		expect(inspectFile(pdf())).toEqual({ kind: "document", mime: "application/pdf" });
 	});
 
 	it("takes an MP4 with H.264, with or without sound", () => {
