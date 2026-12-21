@@ -1,3 +1,5 @@
+import { after } from "next/server";
+
 import { phoneKey } from "@/lib/domain/requests/phone";
 import { isStopWord } from "@/lib/domain/whatsapp/consent";
 import { MESSAGE_COPY } from "@/lib/domain/whatsapp/copy";
@@ -5,7 +7,7 @@ import { advanceStatus, messageFailure } from "@/lib/domain/whatsapp/delivery";
 import { withoutVisitorData } from "@/lib/errors/redact";
 import { logServerError } from "@/lib/errors/server";
 import { db } from "@/services/database";
-import { whatsappMessages, whatsappPhones, whatsappSends, whatsappTemplates } from "@/services/database/schema";
+import { whatsappMessages, whatsappPhones, whatsappSends, type WhatsappTemplate, whatsappTemplates } from "@/services/database/schema";
 import { GraphError } from "@/services/meta/graph";
 import { sendText, STOP_PAYLOAD } from "@/services/whatsapp/messages";
 import { type WebhookEvent } from "@/services/whatsapp/webhook";
@@ -13,20 +15,15 @@ import { type WebhookEvent } from "@/services/whatsapp/webhook";
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 
 import { loadConnection, markConnectionLapsed } from "./connection";
+import { stopPhone } from "./consent";
+import { settleTemplate } from "./send";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Long enough for the send in progress to save the id Meta just gave it. */
+/** Long enough for the call in progress to save the id Meta just gave it. */
 const OWN_SAVE_MS = 2000;
 
 type Deps = { fetch?: typeof fetch; now?: Date; wait?: number };
 type StatusEvent = Extract<WebhookEvent, { kind: "status" }>;
-
-async function stopPhone(key: string, now: Date): Promise<void> {
-	await db
-		.insert(whatsappPhones)
-		.values({ phoneKey: key, stopAt: now, updatedAt: now })
-		.onConflictDoUpdate({ target: whatsappPhones.phoneKey, set: { stopAt: now, updatedAt: now } });
-}
 
 /** Returns false when no message of ours has this id. */
 async function applyStatus(event: StatusEvent, now: Date): Promise<boolean> {
@@ -48,18 +45,45 @@ async function applyStatus(event: StatusEvent, now: Date): Promise<boolean> {
 	return stopped !== null;
 }
 
-/**
- * Meta can report on a message before our own send has saved its id. Those
- * wait a moment and are looked up once more; the rest aren't ours to track.
- */
-async function applyEarlyStatuses(events: StatusEvent[], now: Date, wait: number): Promise<void> {
-	const [sending] = await db
+/** Meta's words for a decision; the events we don't list change nothing for us. */
+const VERDICTS: Record<string, WhatsappTemplate["status"]> = {
+	APPROVED: "approved",
+	REINSTATED: "approved",
+	REJECTED: "rejected",
+	PAUSED: "paused",
+	DISABLED: "disabled",
+	PENDING_DELETION: "disabled",
+	DELETED: "disabled",
+};
+
+/** Returns false when no wording of ours has this id. */
+async function applyVerdict(event: Extract<WebhookEvent, { kind: "template" }>, now: Date): Promise<boolean> {
+	const status = VERDICTS[event.event];
+	if (!status) return true;
+	const [template] = await db
+		.update(whatsappTemplates)
+		.set({ status, rejectedReason: event.reason, decidedAt: now })
+		.where(eq(whatsappTemplates.metaId, event.metaId))
+		.returning();
+	// Writing to every phone takes longer than Meta waits for our answer.
+	if (template) after(() => settleTemplate(template));
+	return template !== undefined;
+}
+
+/** True while we're waiting for Meta to give a message or a wording its id. */
+async function awaitingAnId(): Promise<boolean> {
+	const [message] = await db
 		.select({ id: whatsappMessages.id })
 		.from(whatsappMessages)
 		.where(and(eq(whatsappMessages.status, "sending"), isNull(whatsappMessages.wamid)))
 		.limit(1);
-	if (sending) await new Promise((resolve) => setTimeout(resolve, wait));
-	for (const event of events) await applyStatus(event, now);
+	if (message) return true;
+	const [template] = await db
+		.select({ id: whatsappTemplates.id })
+		.from(whatsappTemplates)
+		.where(and(eq(whatsappTemplates.status, "pending"), isNull(whatsappTemplates.metaId)))
+		.limit(1);
+	return template !== undefined;
 }
 
 /** The language of the last message this phone got, so the answer matches it. */
@@ -110,19 +134,33 @@ async function autoReply(key: string, now: Date, deps: Deps): Promise<void> {
 
 const DISCONNECTED = new Set(["PARTNER_REMOVED", "PARTNER_APP_UNINSTALLED", "ACCOUNT_DELETED"]);
 
-async function applyEvent(event: Exclude<WebhookEvent, StatusEvent>, now: Date, deps: Deps): Promise<void> {
+/** Returns false when the event is about something we don't have, or don't have yet. */
+async function applyEvent(event: WebhookEvent, now: Date, deps: Deps): Promise<boolean> {
 	switch (event.kind) {
+		case "status":
+			return applyStatus(event, now);
+		case "template":
+			return applyVerdict(event, now);
+		case "category":
+			await db.update(whatsappTemplates).set({ category: event.category }).where(eq(whatsappTemplates.metaId, event.metaId));
+			return true;
 		case "button":
 		case "text": {
 			const key = phoneKey(event.from);
-			if (!key) return;
-			if (event.kind === "button" ? event.payload === STOP_PAYLOAD : isStopWord(event.body)) return stopPhone(key, now);
-			if (event.kind === "button") return;
-			// A failed answer is not worth asking Meta to send the webhook again.
-			return autoReply(key, now, deps).catch((error) => void logServerError("Answering for the announcements number", withoutVisitorData(error)));
+			if (!key) return true;
+			if (event.kind === "button" ? event.payload === STOP_PAYLOAD : isStopWord(event.body)) {
+				await stopPhone(key, now);
+			} else if (event.kind === "text") {
+				// A failed answer is not worth asking Meta to send the webhook again.
+				await autoReply(key, now, deps).catch((error) =>
+					logServerError("Answering for the announcements number", withoutVisitorData(error)),
+				);
+			}
+			return true;
 		}
 		case "account":
 			if (DISCONNECTED.has(event.event) || event.event.includes("DISCONNECTED")) await markConnectionLapsed();
+			return true;
 	}
 }
 
@@ -134,16 +172,24 @@ async function applyEvent(event: Exclude<WebhookEvent, StatusEvent>, now: Date, 
 export async function handleWebhookEvents(events: WebhookEvent[], deps: Deps = {}): Promise<void> {
 	const now = deps.now ?? new Date();
 	const errors: unknown[] = [];
-	const early: StatusEvent[] = [];
-	const attempt = (work: Promise<void>) => work.catch((error) => void errors.push(error));
 
-	for (const event of events) {
-		if (event.kind === "status") {
-			await attempt(applyStatus(event, now).then((known) => void (known || early.push(event))));
-		} else {
-			await attempt(applyEvent(event, now, deps));
+	const applyAll = async (batch: WebhookEvent[]) => {
+		const unknown: WebhookEvent[] = [];
+		for (const event of batch) {
+			await applyEvent(event, now, deps).then(
+				(known) => void (known || unknown.push(event)),
+				(error) => void errors.push(error),
+			);
 		}
+		return unknown;
+	};
+
+	// Meta can report on a message before our own send has saved its id. Those
+	// wait a moment and are looked up once more; the rest aren't ours.
+	const early = await applyAll(events);
+	if (early.length) {
+		if (await awaitingAnId()) await new Promise((resolve) => setTimeout(resolve, deps.wait ?? OWN_SAVE_MS));
+		await applyAll(early);
 	}
-	if (early.length) await attempt(applyEarlyStatuses(early, now, deps.wait ?? OWN_SAVE_MS));
 	if (errors.length) throw errors[0];
 }

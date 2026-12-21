@@ -32,3 +32,12 @@ export async function recordConsent(phone: string, change: ConsentChange, execut
 		.onConflictDoUpdate({ target: whatsappPhones.phoneKey, set });
 	return true;
 }
+
+/** Whoever holds this phone asked for no more messages. */
+export async function stopPhone(key: string, now: Date = new Date()): Promise<void> {
+	const set = { stopAt: now, updatedAt: now };
+	await db
+		.insert(whatsappPhones)
+		.values({ phoneKey: key, ...set })
+		.onConflictDoUpdate({ target: whatsappPhones.phoneKey, set });
+}

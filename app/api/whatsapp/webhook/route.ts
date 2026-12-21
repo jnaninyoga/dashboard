@@ -8,6 +8,9 @@ import { parseWebhook, verifySignature } from "@/services/whatsapp/webhook";
  * reviewed. Anyone can call this address, so the signature decides.
  */
 
+/** An approved wording sends its waiting messages after the answer, from here. */
+export const maxDuration = 60;
+
 /** Meta calls this once, when the address is entered in the app's settings. */
 export function GET(request: Request) {
 	const query = new URL(request.url).searchParams;

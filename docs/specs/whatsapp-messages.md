@@ -297,7 +297,7 @@ The step always shows who is left out, in groups, with the reason:
    **New template:** submit it. The send waits as `waiting_approval`, and she sees "WhatsApp is checking your message. It usually takes a few minutes. You'll get a notification when it's sent." She can **Cancel** while it waits.
 5. **When Meta approves it** (the template-status webhook, or the next check): send every waiting send that uses it.
    **When Meta refuses it:** mark them `refused`, notify her with the reason, and keep the text so she can edit and send again. An edit is a new wording and a new review.
-6. Sending claims queued rows a few at a time and posts each, staying under Meta's rate. The `wamid` is stored, and the send becomes `sent` when no row is queued. If the function stops midway, the daily cron (`/api/cron/rebuild-website`, which already runs daily) and the send's page (**Resume sending**) pick up what's left.
+6. Just before writing to a phone, its agreement is checked again: someone can stop while a message waits for approval. Sending claims queued rows a few at a time and posts each, staying under Meta's rate. The `wamid` is stored, and the send becomes `sent` when no row is queued. If the function stops midway, the daily cron (`/api/cron/rebuild-website`, which already runs daily) and the send's page (**Resume sending**) pick up what's left.
 7. A phone notification (the existing push, `lib/notifications/push.ts`) says "Sent to 39 phones", or why it was refused.
 
 An unexpected failure is logged with `logServerError(scope, error)`, never with the token or a client's phone, and returned as `{ error, ref }`.
@@ -311,7 +311,7 @@ An unexpected failure is logged with `logServerError(scope, error)`, never with 
   - the **Stop** button: set `stop_at` on the sender's phone (`phoneKey` of the `from` number), which stops every client on it;
   - a typed reply: if its whole text is a stop word ("stop", "arrêt", "arrêter", "désabonner", "unsubscribe", "توقف"), it counts as **Stop**. In `second_number` mode, any other typed reply gets one automatic answer, at most once per phone per day: "Ce numéro envoie seulement les annonces du studio. Pour écrire à Ouarda : `https://wa.me/<reply_phone>`". The reply's text is never stored. *(Spec author's call, 2026-12-10: nobody reads the second number, so a question must not vanish and a typed "stop" must count.)*
   - coexistence events: account updates mark the connection lapsed when disconnected. Echoes and history are dropped unread.
-- It answers 200 quickly and does the work in `after()`. Meta retries a failed delivery, and every handler is idempotent.
+- It saves what Meta reports before answering, and answers 500 when that fails: Meta then sends it again, so a **Stop** survives a database outage. Every handler can run twice without harm. Sending the messages that waited for an approval runs in `after()`, because it takes longer than Meta waits.
 - `proxy.ts` lets `/api/whatsapp/webhook` through signed out, as it does `/api/public/`. The route guards itself.
 
 ### 7. Screens
