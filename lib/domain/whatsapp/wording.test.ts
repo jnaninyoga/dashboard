@@ -12,6 +12,15 @@ describe("templateFingerprint", () => {
 		(change) => expect(templateFingerprint({ ...input, ...change })).not.toBe(templateFingerprint(input)),
 	);
 
+	it("is another wording with a photo, a video or a PDF above it", () => {
+		const hashes = [undefined, "image", "video", "document"].map((header) =>
+			templateFingerprint({ ...input, header: header as "image" | undefined }),
+		);
+		expect(new Set(hashes).size).toBe(4);
+		// Text alone keeps the hash it had before attachments existed.
+		expect(hashes[0]).toBe(templateFingerprint(input));
+	});
+
 	it("gives a name Meta takes", () => expect(templateName(templateFingerprint(input))).toMatch(/^jy_[0-9a-f]{12}$/));
 });
 

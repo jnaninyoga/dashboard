@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { type TemplateButton } from "@/services/whatsapp/templates";
 
+import { type AttachmentKind } from "./attachment";
 import { type Language, MESSAGE_COPY } from "./copy";
 
 /** Not a wa.me link: Meta refuses those. The page has her WhatsApp links. */
@@ -30,9 +31,12 @@ export function templateFingerprint(input: {
 	language: Language;
 	footer: string;
 	buttons: TemplateButton[];
+	/** The kind of attachment above the text. Meta reviews the kind, so another photo needs no new review. */
+	header?: AttachmentKind | null;
 }): string {
-	const { wabaId, body, language, footer, buttons } = input;
-	return createHash("sha256").update(JSON.stringify([wabaId, body, language, footer, buttons])).digest("hex");
+	const { wabaId, body, language, footer, buttons, header } = input;
+	const reviewed = [wabaId, body, language, footer, buttons, ...(header ? [header] : [])];
+	return createHash("sha256").update(JSON.stringify(reviewed)).digest("hex");
 }
 
 export const templateName = (fingerprint: string) => `jy_${fingerprint.slice(0, 12)}`;
