@@ -130,7 +130,9 @@ Record the outcome in this spec.
 - **The client's chat shows** "This business uses a secure service from Meta to manage this chat". Ouarda should know before going live.
 - **Coexistence is refused for our test app (2026-12-21).** With Embedded Signup v5, Meta's window stops before asking for a number: "… can't onboard customers at the moment". Meta documents no cause for that screen. It fits its written rule that the app must belong to a Solution Partner or Tech Provider, and the test app's portfolio is neither verified nor a Tech Provider. So her own number needs, in this order: her business verified by Meta, App Review with advanced access to `whatsapp_business_management` and `whatsapp_business_messaging` (two screen recordings), then Tech Provider onboarding.
 - **Embedded Signup is at v5:** `extras: { version: "v5" }`, where connecting a WhatsApp Business app is on by default. A request without a version is served as v4.
-- **Not yet known:** whether her sole-trader documents pass business verification (Meta's list for Morocco couldn't be read), and how to exchange the signup code (a request without `redirect_uri` failed with error 100, subcode 36008).
+- **Not yet known:** whether her sole-trader documents pass business verification (Meta's list for Morocco couldn't be read), and whether the signup code can be exchanged: a request without `redirect_uri`, the form Meta documents, failed with error 100, subcode 36008, in a v4 window. The build uses the documented form; the first real connection proves it or not.
+- **What Meta's window returns for a WhatsApp Business app number is only the account's id** (event `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`), so the number is read from `/{waba_id}/phone_numbers`. The number is never registered (`/register`): it already is.
+- **The configuration decides how long the token lives.** The test one was made from the template whose tokens expire after 60 days, so the connection would lapse every two months. Make the studio's with tokens that never expire.
 - **Still open:** attachments.
 
 ### 1. Data

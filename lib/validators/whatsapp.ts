@@ -29,3 +29,10 @@ export const clientListSchema = z.object({
 	clientIds,
 });
 export type ClientListInput = z.input<typeof clientListSchema>;
+
+/** What Meta's connection window hands the page. The account's id goes into an address, so digits only. */
+export const whatsappSignupSchema = z.object({
+	code: z.string().min(1).max(4000),
+	wabaId: z.string().regex(/^\d{5,30}$/),
+});
+export type WhatsappSignupInput = z.input<typeof whatsappSignupSchema>;

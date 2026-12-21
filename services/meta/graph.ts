@@ -31,7 +31,8 @@ export class GraphError extends Error {
 }
 
 export type GraphOptions = {
-	token: string;
+	/** Null for the one call that asks for a token. */
+	token: string | null;
 	method?: "GET" | "POST" | "DELETE";
 	query?: Record<string, string>;
 	body?: unknown;
@@ -74,7 +75,7 @@ export async function graph<T>(path: string, options: GraphOptions): Promise<T> 
 
 	const url = new URL(`https://graph.facebook.com/${GRAPH_VERSION}/${path}`);
 	for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
-	url.searchParams.set("appsecret_proof", appSecretProof(token, appSecret));
+	if (token !== null) url.searchParams.set("appsecret_proof", appSecretProof(token, appSecret));
 
 	let response: Response;
 	let answer: (T & { error?: MetaError }) | null;
@@ -82,7 +83,7 @@ export async function graph<T>(path: string, options: GraphOptions): Promise<T> 
 		response = await (options.fetch ?? fetch)(url, {
 			method,
 			headers: {
-				Authorization: `Bearer ${token}`,
+				...(token === null ? {} : { Authorization: `Bearer ${token}` }),
 				...(body === undefined ? {} : { "Content-Type": "application/json" }),
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),

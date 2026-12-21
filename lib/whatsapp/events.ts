@@ -14,7 +14,7 @@ import { type WebhookEvent } from "@/services/whatsapp/webhook";
 
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 
-import { loadConnection, markConnectionLapsed } from "./connection";
+import { loadConnection, markConnectionChecked, markConnectionLapsed } from "./connection";
 import { stopPhone } from "./consent";
 import { settleTemplate } from "./send";
 
@@ -132,7 +132,8 @@ async function autoReply(key: string, now: Date, deps: Deps): Promise<void> {
 	}
 }
 
-const DISCONNECTED = new Set(["PARTNER_REMOVED", "PARTNER_APP_UNINSTALLED", "ACCOUNT_DELETED"]);
+// Offboarded: her number moved to a new phone. Meta usually takes it back by itself, and says so.
+const DISCONNECTED = new Set(["PARTNER_REMOVED", "PARTNER_APP_UNINSTALLED", "ACCOUNT_DELETED", "ACCOUNT_OFFBOARDED"]);
 
 /** Returns false when the event is about something we don't have, or don't have yet. */
 async function applyEvent(event: WebhookEvent, now: Date, deps: Deps): Promise<boolean> {
@@ -160,6 +161,7 @@ async function applyEvent(event: WebhookEvent, now: Date, deps: Deps): Promise<b
 		}
 		case "account":
 			if (DISCONNECTED.has(event.event) || event.event.includes("DISCONNECTED")) await markConnectionLapsed();
+			else if (event.event === "ACCOUNT_RECONNECTED") await markConnectionChecked();
 			return true;
 	}
 }

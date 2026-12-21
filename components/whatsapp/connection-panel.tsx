@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils/ui";
 
 import { Warning2, Whatsapp } from "iconsax-reactjs";
 
+import { ConnectButton } from "./connect-button";
+
 /** The number her messages come from, and whether it still works. */
 export function ConnectionPanel({ settings, className }: { settings: WhatsappSettings; className?: string }) {
 	const confirm = useConfirm();
@@ -41,8 +43,19 @@ export function ConnectionPanel({ settings, className }: { settings: WhatsappSet
 			<Frame className={className} icon={<Whatsapp size={24} variant="Bulk" aria-hidden />}>
 				<p className="font-medium text-foreground">Not connected yet</p>
 				<p className="text-sm text-muted-foreground">
-					Send messages to your clients from the dashboard, from your WhatsApp Business number. It&apos;s being set up.
+					Send messages to your clients from the dashboard, from your WhatsApp Business number.
+					{settings.signup ? " Your chats stay in the app on your phone." : " It's being set up."}
 				</p>
+				{settings.signup ? (
+					<>
+						<ul className="list-disc space-y-1.5 py-2 pl-4 text-sm text-muted-foreground marker:text-primary/50">
+							<li>Have your phone with you: Meta asks you to confirm in WhatsApp Business.</li>
+							<li>While it&apos;s connected, the broadcast lists on your phone can be read but not used. You write to lists from here.</li>
+							<li>Computers linked to your WhatsApp are signed out once. You can link them again, except WhatsApp for Windows.</li>
+						</ul>
+						<ConnectButton signup={settings.signup} label="Connect my number" />
+					</>
+				) : null}
 			</Frame>
 		);
 	}
@@ -77,8 +90,9 @@ export function ConnectionPanel({ settings, className }: { settings: WhatsappSet
 				</ul>
 			)}
 
-			<div className="pt-3">
-				<Button variant="outline" size="sm" className="h-10 rounded-xl" disabled={busy} onClick={() => disconnect(own)}>
+			<div className="flex flex-wrap items-start gap-3 pt-3">
+				{settings.lapsed && settings.signup ? <ConnectButton signup={settings.signup} label="Reconnect" /> : null}
+				<Button variant="outline" className="h-11 rounded-xl" disabled={busy} onClick={() => disconnect(own)}>
 					Disconnect
 				</Button>
 			</div>
