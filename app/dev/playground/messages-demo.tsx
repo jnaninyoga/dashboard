@@ -8,7 +8,7 @@ import { type WhatsappApi } from "@/components/whatsapp/api";
 import { NewMessageSheet } from "@/components/whatsapp/new-message-sheet";
 import { SendPage } from "@/components/whatsapp/send-detail";
 import { SendsList } from "@/components/whatsapp/sends-list";
-import { type Composer, type SendDetail, type SendSummary } from "@/lib/actions/whatsapp/messages";
+import { type Composer, type SendDetail, type SendSummary, type SentFile } from "@/lib/actions/whatsapp/messages";
 import { type LeftOut, type Recipient } from "@/lib/domain/whatsapp/audience";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 
@@ -39,8 +39,9 @@ const blank: Composer = {
 	limitPerDay: 250,
 	usedToday: 12,
 	lists: [{ id: "l1", name: "Mercredi matin", clientIds: ["1", "3", "20"] }],
-	start: { text: "", language: "fr", clients: [] },
+	start: { text: "", language: "fr", clients: [], file: null },
 };
+const pdf: SentFile = { id: "00000000-0000-4000-8000-0000000000f1", kind: "document", name: "Planning de janvier.pdf", size: 486_000, hasThumb: false };
 
 function fakeApi(composer: Composer | null, refuses = false): WhatsappApi {
 	const agreed = new Set<string>();
@@ -80,6 +81,16 @@ function fakeApi(composer: Composer | null, refuses = false): WhatsappApi {
 		},
 		saveList: async ({ id, name, clientIds }) => ({ data: { id: id ?? "l2", name, clientIds } }),
 		deleteList: async () => ({ success: true }),
+		upload: async (_, { name }, { signal, onProgress } = {}) => {
+			for (const done of [0.25, 0.5, 0.75, 1]) {
+				await wait(350);
+				signal?.throwIfAborted();
+				onProgress?.(done);
+			}
+			await wait(500);
+			signal?.throwIfAborted();
+			return refuses || name.includes("perdu") ? { error: "The connection dropped. Check it, then try again." } : {};
+		},
 		send: async ({ id }) => {
 			await wait(600);
 			return refuses ? { error: "Some clients changed since the preview. Check the list again." } : { data: { sendId: id, status: "waiting_approval" } };
@@ -90,10 +101,11 @@ function fakeApi(composer: Composer | null, refuses = false): WhatsappApi {
 const text = "Bonjour {{first_name}}, il vous reste {{sessions_left}} séances sur {{card}}, valable jusqu'au {{card_ends}}.\n\n*Le studio ferme du 24 au 26 décembre.* À très vite !";
 const sheets = {
 	blank: fakeApi(blank),
-	filled: fakeApi({ ...blank, connection: { mode: "second_number", lapsed: false }, start: { text, language: "fr", clients: people } }),
-	limit: fakeApi({ ...blank, limitPerDay: 250, usedToday: 247, start: { text: "Cours annulé ce soir, désolée !", language: "fr", clients: people } }),
-	nobody: fakeApi({ ...blank, start: { text: "Bonjour {{first_name}}, à bientôt.", language: "fr", clients: [people[3]] } }),
-	refuses: fakeApi({ ...blank, start: { text: "Cours annulé ce soir, désolée !", language: "fr", clients: [people[0]] } }, true),
+	filled: fakeApi({ ...blank, connection: { mode: "second_number", lapsed: false }, start: { text, language: "fr", clients: people, file: null } }),
+	attached: fakeApi({ ...blank, start: { text: "Bonjour {{first_name}}, voici le planning de janvier. À très vite !", language: "fr", clients: people.slice(0, 3), file: pdf } }),
+	limit: fakeApi({ ...blank, limitPerDay: 250, usedToday: 247, start: { text: "Cours annulé ce soir, désolée !", language: "fr", clients: people, file: null } }),
+	nobody: fakeApi({ ...blank, start: { text: "Bonjour {{first_name}}, à bientôt.", language: "fr", clients: [people[3]], file: null } }),
+	refuses: fakeApi({ ...blank, start: { text: "Cours annulé ce soir, désolée !", language: "fr", clients: [people[0]], file: null } }, true),
 	unconnected: fakeApi({ ...blank, connection: null }),
 	lapsed: fakeApi({ ...blank, connection: { mode: "own_number", lapsed: true } }),
 	broken: fakeApi(null),
@@ -103,6 +115,7 @@ const none = { queued: 0, sending: 0, sent: 0, delivered: 0, read: 0, failed: 0,
 const send: SendSummary = {
 	id: "00000000-0000-4000-8000-0000000000a1",
 	text,
+	file: null,
 	status: "sent",
 	approved: true,
 	createdAt: new Date("2026-12-20T10:05:00Z"),
@@ -111,11 +124,11 @@ const send: SendSummary = {
 	refusedReason: null,
 };
 const sends: SendSummary[] = [
-	{ ...send, id: "a", status: "waiting_approval", approved: false, counts: { ...none, queued: 12 }, createdAt: new Date("2026-12-21T09:41:00Z"), written: "Today 9:41" },
+	{ ...send, id: "a", file: pdf, status: "waiting_approval", approved: false, counts: { ...none, queued: 12 }, createdAt: new Date("2026-12-21T09:41:00Z"), written: "Today 9:41" },
 	{ ...send, id: "b", text: "Cours annulé ce soir, désolée !", status: "sending", counts: { ...none, sent: 12, queued: 28 }, refusedReason: "WhatsApp needs reconnecting, in Settings.", createdAt: new Date("2026-12-21T08:00:00Z"), written: "Today 8:00" },
 	send,
 	{ ...send, id: "d", text: "Promo {{first_name}} !!!", status: "refused", approved: false, counts: { ...none, queued: 9 }, refusedReason: "WhatsApp judged the content against its rules.", createdAt: new Date("2026-12-18T18:02:00Z"), written: "Fri 18 Dec 18:02" },
-	{ ...send, id: "e", text: "Bonne année à toutes", status: "cancelled", counts: { ...none, queued: 40 }, createdAt: new Date("2025-12-30T18:02:00Z"), written: "30 Dec 2025" },
+	{ ...send, id: "e", text: "Bonne année à toutes", file: { ...pdf, kind: "image", name: "voeux.jpg" }, status: "cancelled", counts: { ...none, queued: 40 }, createdAt: new Date("2025-12-30T18:02:00Z"), written: "30 Dec 2025" },
 ];
 
 const detail: SendDetail = {
@@ -135,6 +148,8 @@ const detail: SendDetail = {
 const queued = { rows: detail.rows.map((row) => ({ ...row, status: "queued" as const, error: null })), counts: { ...none, queued: 5 } };
 const details = {
 	sent: detail,
+	attached: { ...detail, file: pdf },
+	"old photo": { ...detail, file: { ...pdf, kind: "image", name: "voeux.jpg" } },
 	waiting: { ...detail, ...queued, status: "waiting_approval", approved: false },
 	night: { ...detail, ...queued, status: "waiting_approval", approved: true },
 	paused: { ...detail, status: "sending", refusedReason: "WhatsApp needs reconnecting, in Settings.", counts: { ...none, sent: 3, queued: 2 } },

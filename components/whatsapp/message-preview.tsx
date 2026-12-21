@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils/ui";
 
 import { Back, ExportSquare } from "iconsax-reactjs";
 
+import { BubbleAttachment, type ShownFile } from "./attachment-view";
 import { MessageText } from "./message-text";
 
 const TAG = { bold: "strong", italic: "em", strike: "s" } as const;
@@ -23,18 +24,20 @@ export function StyledText({ text }: { text: string }) {
 }
 
 /**
- * The message as it arrives on a phone: her text, then what every message
+ * The message as it arrives on a phone: the attachment, her text, then what every message
  * carries, the way to stop and, from a second number, the way to write to her.
  */
 export function MessageBubble({
 	language,
 	mode,
+	attachment,
 	className,
 	children,
 }: {
 	language: Language;
 	/** From her own number people simply answer, so there's no button to write to her. */
 	mode: "own_number" | "second_number";
+	attachment?: ShownFile | null;
 	className?: string;
 	children: React.ReactNode;
 }) {
@@ -43,6 +46,7 @@ export function MessageBubble({
 	return (
 		<div className={cn("rounded-2xl bg-[#efeae2] p-4 dark:bg-[#0b141a]", className)}>
 			<div dir={dir} lang={language} className="w-fit max-w-md min-w-56 overflow-hidden rounded-xl rounded-ss-none bg-white text-[#111b21] shadow-sm dark:bg-[#202c33] dark:text-[#e9edef]">
+				{attachment ? <BubbleAttachment file={attachment} /> : null}
 				<div className="space-y-1.5 px-3 py-2.5">
 					<p className="leading-6 wrap-break-word whitespace-pre-line">{children}</p>
 					<p className="text-sm text-[#667781] dark:text-[#8696a0]">{copy.footer}</p>

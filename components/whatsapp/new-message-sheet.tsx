@@ -9,7 +9,7 @@ import { FormSheet } from "@/components/form-sheet";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type Composer } from "@/lib/actions/whatsapp/messages";
+import { type Composer, type SentFile } from "@/lib/actions/whatsapp/messages";
 import { estimateCost, type Recipient } from "@/lib/domain/whatsapp/audience";
 import { costLabel, limitProblem } from "@/lib/domain/whatsapp/audience-words";
 import { type Language, LANGUAGE_LABELS } from "@/lib/domain/whatsapp/copy";
@@ -20,30 +20,43 @@ import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { ArrowLeft2, ArrowRight2, MessageAdd, Refresh, Send2, Whatsapp } from "iconsax-reactjs";
 
 import { type WhatsappApi,whatsappApi } from "./api";
+import { AttachmentField } from "./attachment-field";
+import { type ShownFile } from "./attachment-view";
 import { AudiencePicker } from "./audience-picker";
 import { FieldEditor } from "./field-editor";
 import { MessageBubble, StyledText } from "./message-preview";
+import { useAttachment } from "./use-attachment";
 import { useAudience } from "./use-audience";
 
 const LANGUAGES = Object.keys(LANGUAGE_LABELS) as Language[];
 const EXAMPLES = Object.fromEntries(FIELDS.map((field) => [field.key, field.example]));
 
-/** Her words survive a call, a reload or the back button; closing the sheet lets them go. */
+/** Her words and what she attached survive a call, a reload or the back button; closing the sheet lets them go. */
 const DRAFT = "whatsapp-draft";
+/** The dashboard drops a file that wasn't sent within a day. */
+const FILE_KEPT_MS = 20 * 60 * 60 * 1000;
+type Draft = { text: string; language: Language; file: SentFile | null; fileAt?: number };
 const draft = {
-	read: (): { text: string; language: Language } | null => {
+	read: (): Draft | null => {
 		try {
 			const saved = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
-			return typeof saved?.text === "string" && LANGUAGES.includes(saved.language) ? saved : null;
+			if (typeof saved?.text !== "string" || !LANGUAGES.includes(saved.language)) return null;
+			return { ...saved, file: saved.file && Date.now() - saved.fileAt < FILE_KEPT_MS ? saved.file : null };
 		} catch {
 			return null;
 		}
 	},
 	// Without storage (a private window), the message just isn't kept.
-	write: (text: string, language: Language) => {
+	save: (change: Partial<Draft>) => {
 		try {
-			if (text.trim()) localStorage.setItem(DRAFT, JSON.stringify({ text, language }));
+			const next: Draft = { text: "", language: "fr", file: null, ...draft.read(), ...change };
+			if (next.text.trim() || next.file) localStorage.setItem(DRAFT, JSON.stringify(next));
 			else localStorage.removeItem(DRAFT);
+		} catch {}
+	},
+	clear: () => {
+		try {
+			localStorage.removeItem(DRAFT);
 		} catch {}
 	},
 };
@@ -57,7 +70,19 @@ function Problem({ id, children }: { id?: string; children: React.ReactNode }) {
 }
 
 /** The message on one phone after another, filled in as each will read it. */
-function Preview({ text, language, mode, recipients }: { text: string; language: Language; mode: "own_number" | "second_number"; recipients: Recipient[] }) {
+function Preview({
+	text,
+	file,
+	language,
+	mode,
+	recipients,
+}: {
+	text: string;
+	file: ShownFile | null;
+	language: Language;
+	mode: "own_number" | "second_number";
+	recipients: Recipient[];
+}) {
 	const [at, setAt] = useState(0);
 	const i = Math.min(at, Math.max(0, recipients.length - 1));
 	const recipient = recipients[i];
@@ -89,7 +114,7 @@ function Preview({ text, language, mode, recipients }: { text: string; language:
 					</div>
 				) : null}
 			</div>
-			<MessageBubble language={language} mode={mode}>
+			<MessageBubble language={language} mode={mode} attachment={file}>
 				<StyledText text={fillText(tidyText(text), recipient?.fields ?? EXAMPLES)} />
 			</MessageBubble>
 		</section>
@@ -130,6 +155,8 @@ export function NewMessageSheet({
 	const [tried, setTried] = useState(false);
 	const [sending, setSending] = useState(false);
 	const audience = useAudience(api, text);
+	const attachment = useAttachment(api.upload, (file) => draft.save({ file, fileAt: Date.now() }));
+	const { file } = attachment;
 	const { chosen, people, recipients, newPhones, checking } = audience;
 
 	const begin = useRef((started: Composer) => {
@@ -137,6 +164,7 @@ export function NewMessageSheet({
 		setComposer(started);
 		setText(kept?.text ?? started.start.text);
 		setLanguage(kept?.language ?? started.start.language);
+		attachment.start(kept ? kept.file : started.start.file);
 		audience.start(started.start.clients);
 	});
 	useEffect(() => {
@@ -158,10 +186,10 @@ export function NewMessageSheet({
 	const write = (next: string, nextLanguage: Language) => {
 		setText(next);
 		setLanguage(nextLanguage);
-		draft.write(next, nextLanguage);
+		draft.save({ text: next, language: nextLanguage });
 	};
 	const close = () => {
-		draft.write("", language);
+		draft.clear();
 		onOpenChange(false);
 	};
 
@@ -178,31 +206,37 @@ export function NewMessageSheet({
 				: "Nobody you picked can get it yet.";
 	const start = composer?.start;
 	const dirty =
-		!!start && (text !== start.text || (text !== "" && language !== start.language) || people.map((p) => p.id).join() !== start.clients.map((p) => p.id).join());
+		!!start && (text !== start.text || file?.id !== start.file?.id || attachment.busy || (text !== "" && language !== start.language) || people.map((p) => p.id).join() !== start.clients.map((p) => p.id).join());
 	const phones = `${chosen.length} ${chosen.length === 1 ? "phone" : "phones"}`;
 
 	const submit = async (event: React.FormEvent) => {
 		event.preventDefault();
-		if (sending || checking) return;
+		if (sending || checking || attachment.busy) return;
 		setTried(true);
 		if (wording) {
 			editor.current?.querySelector<HTMLElement>("[role=textbox]")?.focus();
+			return;
+		}
+		if (file?.state === "failed") {
+			// It says why, with Try again: nothing goes out without the file she meant to send.
+			editor.current?.scrollIntoView({ block: "end", behavior: "smooth" });
 			return;
 		}
 		if (nobody || tooMany) {
 			audienceSection.current?.scrollIntoView({ block: "start", behavior: "smooth" });
 			return;
 		}
+		const withFile = file ? ` With ${file.kind === "document" ? file.name : `your ${file.kind === "image" ? "photo" : "video"}`}.` : "";
 		const sure = await confirm({
 			title: `Send to ${phones} on WhatsApp?`,
-			description: `${chosen.length === 1 ? "It goes to their own chat." : "Each gets it in their own chat."} Price: ${costLabel(estimateCost(chosen))}. WhatsApp checks a new text before it goes out.`,
+			description: `${chosen.length === 1 ? "It goes to their own chat." : "Each gets it in their own chat."}${withFile} Price: ${costLabel(estimateCost(chosen))}. WhatsApp checks a new text before it goes out.`,
 			confirmLabel: "Send",
 			cancelLabel: "Not yet",
 		});
 		if (!sure) return;
 		setSending(true);
 		const result = await api
-			.send({ id: sendId, text, language, clientIds: chosen.flatMap((recipient) => recipient.clientIds) })
+			.send({ id: sendId, text, language, fileId: file?.id ?? null, clientIds: chosen.flatMap((recipient) => recipient.clientIds) })
 			.catch((error: unknown) => {
 				notify.error("Couldn't reach the dashboard", { description: "Check the connection, then press Send again: it never goes twice.", error });
 				return null;
@@ -214,7 +248,7 @@ export function NewMessageSheet({
 			audience.recheck();
 			return;
 		}
-		draft.write("", language);
+		draft.clear();
 		if (result.data.status === "waiting_approval") notify.info("WhatsApp is checking your message", "It goes out as soon as it's approved.");
 		else notify.success(`Sending to ${phones}`);
 		onSent(result.data.sendId);
@@ -232,9 +266,9 @@ export function NewMessageSheet({
 			className="data-[vaul-drawer-direction=right]:sm:max-w-xl"
 			footer={
 				composer && !ready ? null : (
-					<Button type="submit" form={formId} disabled={!ready || checking || sending} className="h-11 min-w-40 rounded-xl font-semibold tabular-nums">
-						{sending || checking ? <Refresh size={18} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Send2 size={18} aria-hidden />}
-						{sending ? "Sending…" : checking ? "Checking…" : chosen.length ? `Send to ${phones}` : "Send"}
+					<Button type="submit" form={formId} disabled={!ready || checking || sending || attachment.busy} className="h-11 min-w-40 rounded-xl font-semibold tabular-nums">
+						{sending || checking || attachment.busy ? <Refresh size={18} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Send2 size={18} aria-hidden />}
+						{sending ? "Sending…" : attachment.busy ? "Uploading…" : checking ? "Checking…" : chosen.length ? `Send to ${phones}` : "Send"}
 					</Button>
 				)
 			}
@@ -307,6 +341,7 @@ export function NewMessageSheet({
 							dir={language === "ar" ? "rtl" : "ltr"}
 						/>
 						{tried && wording ? <Problem id={`${formId}-wording`}>{TEXT_PROBLEM[wording]}</Problem> : null}
+						<AttachmentField attachment={attachment} />
 					</section>
 
 					<section aria-labelledby={`${formId}-to`} ref={audienceSection} className="grid scroll-mt-4 grid-cols-[minmax(0,1fr)] gap-3">
@@ -324,7 +359,7 @@ export function NewMessageSheet({
 						/>
 					</section>
 
-					{text.trim() ? <Preview text={text} language={language} mode={connection.mode} recipients={chosen} /> : null}
+					{text.trim() || file ? <Preview text={text} file={file} language={language} mode={connection.mode} recipients={chosen} /> : null}
 				</form>
 			)}
 		</FormSheet>

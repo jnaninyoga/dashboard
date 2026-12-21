@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils/ui";
 import { type ColumnDef } from "@tanstack/react-table";
 import { Clock, CloseCircle, Edit2, Moon, Pause, Repeat, Send2 } from "iconsax-reactjs";
 
+import { shownFile } from "./attachment-view";
 import { MessageBubble, StyledText } from "./message-preview";
 import { PHONE_STATUS, StatusChip } from "./status-chip";
 
@@ -254,7 +255,7 @@ export function SendPage({ send }: { send: SendDetail }) {
 			<SendNotice send={send} left={left} />
 
 			<DocumentSection id="message-text" title="What it says">
-				<MessageBubble language={send.language} mode={send.mode} className="rounded-3xl p-5 sm:p-6">
+				<MessageBubble language={send.language} mode={send.mode} attachment={send.file && shownFile(send.file)} className="rounded-3xl p-5 sm:p-6">
 					<StyledText text={send.text} />
 				</MessageBubble>
 			</DocumentSection>

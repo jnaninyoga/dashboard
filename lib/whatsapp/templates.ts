@@ -4,22 +4,34 @@ import { FIELDS } from "@/lib/domain/whatsapp/fields";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 import { templateButtons, templateFingerprint, templateName } from "@/lib/domain/whatsapp/wording";
 import { db } from "@/services/database";
-import { type WhatsappTemplate, whatsappTemplates } from "@/services/database/schema";
+import { type WhatsappFile, type WhatsappTemplate, whatsappTemplates } from "@/services/database/schema";
+import { uploadSample } from "@/services/whatsapp/media";
 import { createTemplate, findTemplate } from "@/services/whatsapp/templates";
 
 import { eq } from "drizzle-orm";
 
 import { type WhatsappConnection } from "./connection";
+import { FileGone, loadFile, readFile } from "./files";
+import { Refused } from "./refused";
 
 type Deps = { fetch?: typeof fetch };
 
-/** Something she can act on: the message is written for her. */
-export class Refused extends Error {
-	readonly name = "Refused";
-}
-
 /** After this long without Meta's id, whoever was submitting it has died. */
 const HALF_MADE_MS = 2 * 60 * 1000;
+
+/** The example Meta reviews a wording with an attachment by: the first file she sent with it. */
+async function headerOf(conn: WhatsappConnection, row: WhatsappTemplate, deps: Deps) {
+	if (!row.header) return undefined;
+	const file = row.fileId ? await loadFile(row.fileId) : null;
+	const sample = file
+		? await readFile(file).catch((error: unknown) => {
+				if (error instanceof FileGone) return null;
+				throw error;
+			})
+		: null;
+	if (!sample) throw new Refused("The attachment is no longer kept. Attach it again.");
+	return { kind: row.header, ...(await uploadSample(conn.token, sample, deps)) };
+}
 
 /** Submits a row's wording to Meta and stores what Meta says. */
 export async function submitTemplate(conn: WhatsappConnection, row: WhatsappTemplate, deps: Deps = {}): Promise<WhatsappTemplate> {
@@ -31,6 +43,7 @@ export async function submitTemplate(conn: WhatsappConnection, row: WhatsappTemp
 		examples,
 		footer: MESSAGE_COPY[row.language].footer,
 		buttons: templateButtons(conn, row.language),
+		header: await headerOf(conn, row, deps),
 	};
 	const made = await createTemplate(conn, draft, deps).catch(async (error: unknown) => {
 		// Meta may have taken it and the answer got lost, now or on an earlier try.
@@ -65,27 +78,29 @@ function usable(row: WhatsappTemplate): WhatsappTemplate {
  */
 export async function ensureTemplate(
 	conn: WhatsappConnection,
-	{ body, language }: { body: string; language: Language },
+	{ body, language, file = null }: { body: string; language: Language; file?: WhatsappFile | null },
 	deps: Deps = {},
 ): Promise<WhatsappTemplate> {
 	const { footer } = MESSAGE_COPY[language];
-	const fingerprint = templateFingerprint({ wabaId: conn.wabaId, body, language, footer, buttons: templateButtons(conn, language) });
+	const header = file?.kind ?? null;
+	const buttons = templateButtons(conn, language);
+	const fingerprint = templateFingerprint({ wabaId: conn.wabaId, body, language, footer, buttons, header });
 
 	const [created] = await db
 		.insert(whatsappTemplates)
-		.values({ body, language, fingerprint, metaName: templateName(fingerprint), status: "pending" })
+		.values({ body, language, header, fileId: file?.id, fingerprint, metaName: templateName(fingerprint), status: "pending" })
 		.onConflictDoNothing()
 		.returning();
 	if (created) {
-		try {
-			return usable(await submitTemplate(conn, created, deps));
-		} catch (error) {
-			if (!(error instanceof Refused)) await db.delete(whatsappTemplates).where(eq(whatsappTemplates.id, created.id));
+		const submitted = await submitTemplate(conn, created, deps).catch(async (error: unknown) => {
+			await db.delete(whatsappTemplates).where(eq(whatsappTemplates.id, created.id));
 			throw error;
-		}
+		});
+		return usable(submitted);
 	}
 
 	const [existing] = await db.select().from(whatsappTemplates).where(eq(whatsappTemplates.fingerprint, fingerprint));
 	const halfMade = !existing.metaId && Date.now() - existing.createdAt.getTime() > HALF_MADE_MS;
-	return usable(halfMade ? await submitTemplate(conn, existing, deps) : existing);
+	// The first example may be gone since: this file is as good.
+	return usable(halfMade ? await submitTemplate(conn, { ...existing, fileId: file?.id ?? null }, deps) : existing);
 }

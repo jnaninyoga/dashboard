@@ -1,4 +1,5 @@
 import { phoneKey } from "@/lib/domain/requests/phone";
+import { type AttachmentKind } from "@/lib/domain/whatsapp/attachment";
 import { type Language } from "@/lib/domain/whatsapp/copy";
 import { graph, GraphError } from "@/services/meta/graph";
 
@@ -35,10 +36,18 @@ async function send(creds: WaCredentials, to: string, content: object, deps: Dep
 	return { wamid };
 }
 
+/** The attachment of one message: a file Meta already has. */
+export type MessageHeader = { kind: AttachmentKind; mediaId: string; name: string };
+
+function headerComponent({ kind, mediaId, name }: MessageHeader) {
+	const media = kind === "document" ? { id: mediaId, filename: name } : { id: mediaId };
+	return { type: "header", parameters: [{ type: kind, [kind]: media }] };
+}
+
 /** Sends an approved wording to one phone, filled with that phone's fields. */
 export function sendTemplate(
 	creds: WaCredentials,
-	message: { to: string; template: string; language: Language; fields: Record<string, string> },
+	message: { to: string; template: string; language: Language; fields: Record<string, string>; header?: MessageHeader },
 	deps: Deps = {},
 ): Promise<{ wamid: string }> {
 	const fields = Object.entries(message.fields).map(([name, text]) => ({ type: "text", parameter_name: name, text }));
@@ -51,6 +60,7 @@ export function sendTemplate(
 				name: message.template,
 				language: { code: message.language },
 				components: [
+					...(message.header ? [headerComponent(message.header)] : []),
 					...(fields.length ? [{ type: "body", parameters: fields }] : []),
 					{
 						type: "button",

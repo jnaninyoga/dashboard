@@ -12,6 +12,8 @@ import { logServerError } from "@/lib/errors/server";
 import { sendPush } from "@/lib/notifications/push";
 import { db } from "@/services/database";
 import {
+	type WhatsappFile,
+	whatsappFiles,
 	type WhatsappMessage,
 	whatsappMessages,
 	whatsappPhones,
@@ -20,13 +22,14 @@ import {
 	whatsappTemplates,
 } from "@/services/database/schema";
 import { GraphError } from "@/services/meta/graph";
-import { sendTemplate } from "@/services/whatsapp/messages";
+import { type MessageHeader, sendTemplate } from "@/services/whatsapp/messages";
 import { readTemplate } from "@/services/whatsapp/templates";
 
 import { and, count, eq, inArray, lt, notExists } from "drizzle-orm";
 
 import { loadConnection, markConnectionLapsed, type WhatsappConnection } from "./connection";
 import { stopPhone } from "./consent";
+import { dropOldFiles, FileGone, mediaFor } from "./files";
 import { submitTemplate } from "./templates";
 
 type Deps = { fetch?: typeof fetch; batch?: number };
@@ -86,6 +89,7 @@ async function deliverOne(
 	connection: WhatsappConnection,
 	template: WhatsappTemplate,
 	message: WhatsappMessage,
+	header: MessageHeader | undefined,
 	agreed: boolean,
 	deps: Deps,
 ): Promise<"sent" | "failed" | Paused> {
@@ -106,7 +110,7 @@ async function deliverOne(
 	try {
 		({ wamid } = await sendTemplate(
 			connection,
-			{ to: message.phoneKey, template: template.metaName, language: template.language, fields },
+			{ to: message.phoneKey, template: template.metaName, language: template.language, fields, header },
 			deps,
 		));
 	} catch (error) {
@@ -166,6 +170,27 @@ async function finishSend(sendId: string): Promise<void> {
 	await notify({ id: sendId, status: "sent", phones, failed });
 }
 
+/** What goes above the text on every phone. A wording reviewed with an attachment never goes out without one. */
+async function headerFor(
+	connection: WhatsappConnection,
+	template: WhatsappTemplate,
+	file: WhatsappFile | null,
+	deps: Deps,
+): Promise<MessageHeader | undefined> {
+	if (!template.header) return undefined;
+	if (!file) throw new FileGone();
+	return { kind: file.kind, mediaId: await mediaFor(connection, file, deps), name: file.name };
+}
+
+/** The phones not written to yet won't be, and say why. */
+function dropQueued(sendId: string, reason: string) {
+	return db
+		.update(whatsappMessages)
+		.set({ status: "failed", error: reason, updatedAt: new Date() })
+		.where(and(eq(whatsappMessages.sendId, sendId), eq(whatsappMessages.status, "queued")))
+		.returning({ id: whatsappMessages.id });
+}
+
 /**
  * Writes to every phone still waiting in a send. It stops, keeping the rest,
  * when Meta refuses the account or asks to slow down.
@@ -173,14 +198,29 @@ async function finishSend(sendId: string): Promise<void> {
 export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Delivery> {
 	const result: Delivery = { sent: 0, failed: 0, left: 0, stopped: null };
 	const [found] = await db
-		.select({ send: whatsappSends, template: whatsappTemplates })
+		.select({ send: whatsappSends, template: whatsappTemplates, file: whatsappFiles })
 		.from(whatsappSends)
 		.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+		.leftJoin(whatsappFiles, eq(whatsappSends.fileId, whatsappFiles.id))
 		.where(eq(whatsappSends.id, sendId));
 
 	if (found?.send.status === "sending") {
 		const connection = await loadConnection();
 		if (!connection || connection.brokenAt) result.stopped = "lapsed";
+		let header: MessageHeader | undefined;
+		if (connection && !result.stopped) {
+			try {
+				header = await headerFor(connection, found.template, found.file, deps);
+			} catch (error) {
+				if (error instanceof FileGone) {
+					await dropQueued(sendId, "The attachment is no longer kept. Send a new message with it.");
+				} else {
+					result.stopped = error instanceof GraphError ? pauseFor(error) : null;
+					if (!result.stopped) throw error;
+					if (result.stopped === "lapsed") await markConnectionLapsed();
+				}
+			}
+		}
 		while (connection && !result.stopped) {
 			const messages = await claim(sendId, deps.batch ?? BATCH);
 			if (!messages.length) break;
@@ -196,7 +236,7 @@ export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Deli
 				);
 			const agreed = new Set(phones.filter((phone) => consentState(phone) === "agreed").map((phone) => phone.phoneKey));
 			const outcomes = await Promise.allSettled(
-				messages.map((message) => deliverOne(connection, found.template, message, agreed.has(message.phoneKey), deps)),
+				messages.map((message) => deliverOne(connection, found.template, message, header, agreed.has(message.phoneKey), deps)),
 			);
 			for (const outcome of outcomes) {
 				if (outcome.status === "rejected") throw outcome.reason;
@@ -313,25 +353,23 @@ export async function stopSend(sendId: string): Promise<boolean> {
 		.where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "waiting_approval")))
 		.returning({ id: whatsappSends.id });
 	if (cancelled) return true;
-	const goingOut = db
+	const [goingOut] = await db
 		.select({ id: whatsappSends.id })
 		.from(whatsappSends)
 		.where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "sending")));
-	const stopped = await db
-		.update(whatsappMessages)
-		.set({ status: "failed", error: "You stopped it before it was sent.", updatedAt: new Date() })
-		.where(and(inArray(whatsappMessages.sendId, goingOut), eq(whatsappMessages.status, "queued")))
-		.returning({ id: whatsappMessages.id });
+	const stopped = goingOut ? await dropQueued(sendId, "You stopped it before it was sent.") : [];
 	if (stopped.length) await finishSend(sendId);
 	return stopped.length > 0;
 }
 
 /**
  * The morning pass for what a lost webhook, a night or an interrupted run left
- * behind: phones left halfway, verdicts nobody heard, sends that stopped.
+ * behind: phones left halfway, verdicts nobody heard, sends that stopped, and
+ * attachments past their time.
  */
 export async function sweepSends(now: Date = new Date()): Promise<{ resumed: number; unconfirmed: number; checked: number }> {
 	const unconfirmed = await closeHalfway(now);
+	await dropOldFiles(now).catch((error) => logServerError("Dropping old WhatsApp attachments", error));
 
 	const connection = await loadConnection();
 	if (!connection || connection.brokenAt) return { resumed: 0, unconfirmed, checked: 0 };

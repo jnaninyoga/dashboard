@@ -76,6 +76,19 @@ describe("createTemplate", () => {
 		expect(created).toEqual({ id: "99", status: "pending", category: "marketing" });
 	});
 
+	it("puts the kind of attachment first, with the file Meta reviews as the example", async () => {
+		const meta = fakeMeta({ id: "99" });
+		const draft = { name: "jy_abc", language: "fr" as const, body: "Voici le planning.", examples: {}, footer: "f", buttons: [] };
+		await createTemplate(creds, { ...draft, header: { kind: "document", handle: "4::aW" } }, { fetch: meta.fetch });
+		expect(meta.calls[0].body).toMatchObject({
+			components: [
+				{ type: "HEADER", format: "DOCUMENT", example: { header_handle: ["4::aW"] } },
+				{ type: "BODY" },
+				{ type: "FOOTER" },
+			],
+		});
+	});
+
 	it("sends no example for a wording without fields", async () => {
 		const meta = fakeMeta({ id: "99", status: "APPROVED", category: "UTILITY" });
 		await createTemplate(
@@ -153,6 +166,19 @@ describe("sendTemplate", () => {
 				},
 			},
 		]);
+	});
+
+	it.each([
+		["image", { image: { id: "m1" } }],
+		["video", { video: { id: "m1" } }],
+		// Only a PDF shows its name on the client's phone.
+		["document", { document: { id: "m1", filename: "Planning.pdf" } }],
+	] as const)("carries a %s above the text", async (kind, media) => {
+		const meta = fakeMeta({ messages: [{ id: "wamid.1" }] });
+		await sendTemplate(creds, { ...message, header: { kind, mediaId: "m1", name: "Planning.pdf" } }, { fetch: meta.fetch });
+		const { template } = meta.calls[0].body as { template: { components: unknown[] } };
+		expect(template.components[0]).toEqual({ type: "header", parameters: [{ type: kind, ...media }] });
+		expect(template.components).toHaveLength(3);
 	});
 
 	it("leaves the body component out when the wording has no field", async () => {

@@ -58,13 +58,15 @@ function codecs(bytes: Uint8Array): string[] {
 /** iPhone photos and other pictures use the same container as MP4. */
 const PICTURES = new Set(["heic", "heix", "hevc", "mif1", "msf1", "avif", "avis"]);
 
+/** What a file is. For one too big to read whole, its first bytes and its `size` say enough. */
 export function inspectFile(
 	bytes: Uint8Array,
+	size = bytes.length,
 ): { kind: AttachmentKind; mime: AttachmentMime } | { problem: AttachmentProblem } {
 	if (!bytes.length) return { problem: "empty" };
 	const brand = ascii(bytes, 4, 4) === "ftyp" ? ascii(bytes, 8, 4) : null;
 	const isVideo = brand !== null && !PICTURES.has(brand);
-	if (bytes.length > MAX_FILE_BYTES) return { problem: isVideo ? "video_too_big" : "too_big" };
+	if (size > MAX_FILE_BYTES) return { problem: isVideo ? "video_too_big" : "too_big" };
 	if (isVideo) {
 		const tracks = codecs(bytes);
 		const sounds = tracks.filter((codec) => codec !== "avc1" && codec !== "avc3");
@@ -84,9 +86,15 @@ const NAME_LENGTH = 100;
 /** A file's name as clients see it on a PDF: no folder, nothing invisible, and the ending its bytes have. */
 export function fileName(raw: string, kind: AttachmentKind): string {
 	const base = raw
-		.replace(/^.*[\\/]/s, "")
+		.replace(/^[\s\S]*[\\/]/, "")
 		.replace(/[\p{Cc}\p{Cf}]/gu, "")
 		.replace(/\.[a-z0-9]{1,5}$/i, "")
 		.trim();
 	return `${(base || kind).slice(0, NAME_LENGTH - ENDING[kind].length)}${ENDING[kind]}`;
+}
+
+export function sizeLabel(bytes: number): string {
+	const megabytes = bytes / 1024 / 1024;
+	if (megabytes < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	return `${Math.round(megabytes * 10) / 10} MB`;
 }

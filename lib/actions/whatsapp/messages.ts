@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth/require-user";
 import { phoneKey } from "@/lib/domain/requests/phone";
 import { receivedLabel } from "@/lib/domain/requests/received";
+import { type AttachmentKind } from "@/lib/domain/whatsapp/attachment";
 import {
 	type Candidate,
 	groupByPhone,
@@ -25,12 +26,16 @@ import { studioDateString } from "@/lib/utils/time";
 import { type WhatsappMessageInput, whatsappMessageSchema } from "@/lib/validators/whatsapp";
 import { loadCandidates, loadConsent } from "@/lib/whatsapp/audience-data";
 import { loadConnection, markConnectionLapsed, type WhatsappConnection } from "@/lib/whatsapp/connection";
+import { isKept, loadFile } from "@/lib/whatsapp/files";
+import { Refused } from "@/lib/whatsapp/refused";
 import { checkTemplate, deliverSend, resumeSend, stopSend } from "@/lib/whatsapp/send";
-import { ensureTemplate, Refused } from "@/lib/whatsapp/templates";
+import { ensureTemplate } from "@/lib/whatsapp/templates";
 import { db } from "@/services/database";
 import {
 	clientLists,
 	clients,
+	type WhatsappFile,
+	whatsappFiles,
 	whatsappMessages,
 	type WhatsappSend,
 	whatsappSends,
@@ -118,6 +123,12 @@ async function phonesToday(): Promise<Set<string>> {
 	return new Set(rows.map((row) => row.key));
 }
 
+/** The attachment of a message, as the pages show it. Its small picture is at `/api/whatsapp/files/<id>`. */
+export type SentFile = { id: string; kind: AttachmentKind; name: string; size: number; hasThumb: boolean };
+
+const shownFile = (file: WhatsappFile | null): SentFile | null =>
+	file && { id: file.id, kind: file.kind, name: file.name, size: file.size, hasThumb: file.thumb !== null };
+
 export type Composer = {
 	connection: { mode: "own_number" | "second_number"; lapsed: boolean } | null;
 	/** How many people WhatsApp lets this number reach in 24 hours; null when it doesn't say. */
@@ -125,23 +136,25 @@ export type Composer = {
 	usedToday: number;
 	lists: ClientListChoice[];
 	/** What the form starts with: blank, for one client, or an earlier message to change or use again. */
-	start: { text: string; language: Language; clients: ClientChoice[] };
+	start: { text: string; language: Language; clients: ClientChoice[]; file: SentFile | null };
 };
 
 /** The form opens without the daily limit when Meta takes longer than this. */
 const LIMIT_WAIT_MS = 3000;
 
 async function startingFrom({ to, from }: { to?: string; from?: string }): Promise<Composer["start"]> {
-	const blank = { text: "", language: "fr" as const, clients: [] };
+	const blank = { text: "", language: "fr" as const, clients: [], file: null };
 	if (from && z.uuid().safeParse(from).success) {
 		const [earlier] = await db
-			.select({ text: whatsappSends.text, language: whatsappTemplates.language })
+			.select({ text: whatsappSends.text, language: whatsappTemplates.language, file: whatsappFiles })
 			.from(whatsappSends)
 			.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+			.leftJoin(whatsappFiles, eq(whatsappSends.fileId, whatsappFiles.id))
 			.where(eq(whatsappSends.id, from));
 		if (!earlier) return blank;
 		const phones = await db.select({ clientIds: whatsappMessages.clientIds }).from(whatsappMessages).where(eq(whatsappMessages.sendId, from));
-		return { ...earlier, clients: (await loadCandidates(phones.flatMap((phone) => phone.clientIds))).map(choice) };
+		const file = earlier.file && (await isKept(earlier.file.id)) ? shownFile(earlier.file) : null;
+		return { ...earlier, file, clients: (await loadCandidates(phones.flatMap((phone) => phone.clientIds))).map(choice) };
 	}
 	if (to && z.uuid().safeParse(to).success) return { ...blank, clients: (await loadCandidates([to])).map(choice) };
 	return blank;
@@ -225,13 +238,16 @@ export async function sendWhatsappAction(
 	const user = await requireUser();
 	const parsed = whatsappMessageSchema.safeParse(input);
 	if (!parsed.success) return { error: parsed.error.issues[0].message };
-	const { id, text, language, clientIds } = parsed.data;
+	const { id, text, language, fileId, clientIds } = parsed.data;
 	try {
 		const [already] = await db.select({ status: whatsappSends.status }).from(whatsappSends).where(eq(whatsappSends.id, id));
 		if (already) return { data: { sendId: id, status: already.status } };
 
 		const connection = await loadConnection();
 		if (!connection || connection.brokenAt) return { error: NOT_CONNECTED };
+
+		const file = fileId ? await loadFile(fileId) : null;
+		if (fileId && !file) return { error: "The attachment isn't there any more. Attach it again." };
 
 		const { candidates, recipients, leftOut } = await audienceOf(clientIds, text);
 		if (leftOut.length || candidates.length < clientIds.length) {
@@ -243,7 +259,7 @@ export async function sendWhatsappAction(
 		const tooMany = limitProblem(newPhones, { limitPerDay, usedToday: used.size });
 		if (tooMany) return { error: tooMany };
 
-		const template = await ensureTemplate(connection, { body: text, language });
+		const template = await ensureTemplate(connection, { body: text, language, file });
 		const status = await db.transaction(async (tx) => {
 			// Locked, so Meta's verdict lands before this send or finds it, never in between.
 			const [{ verdict }] = await tx
@@ -255,7 +271,7 @@ export async function sendWhatsappAction(
 			const status = verdict === "approved" ? ("sending" as const) : ("waiting_approval" as const);
 			const [created] = await tx
 				.insert(whatsappSends)
-				.values({ id, templateId: template.id, text, status, createdBy: user.id })
+				.values({ id, templateId: template.id, text, fileId, status, createdBy: user.id })
 				.onConflictDoNothing()
 				.returning({ id: whatsappSends.id });
 			// Two taps at once: the other one is sending it.
@@ -318,6 +334,7 @@ export type SendSummary = {
 	id: string;
 	/** Her text, with its fields as `{{first_name}}`. */
 	text: string;
+	file: SentFile | null;
 	status: WhatsappSend["status"];
 	/** Approved, but waiting for the morning. */
 	approved: boolean;
@@ -331,9 +348,15 @@ export type SendSummary = {
 
 const NONE: SendCounts = { queued: 0, sending: 0, sent: 0, delivered: 0, read: 0, failed: 0, held_back: 0 };
 
-const summary = (send: WhatsappSend, verdict: WhatsappTemplate["status"], tally: { status: MessageStatus; n: number }[]): SendSummary => ({
+const summary = (
+	send: WhatsappSend,
+	file: WhatsappFile | null,
+	verdict: WhatsappTemplate["status"],
+	tally: { status: MessageStatus; n: number }[],
+): SendSummary => ({
 	id: send.id,
 	text: send.text,
+	file: shownFile(file),
 	status: send.status,
 	approved: verdict === "approved",
 	createdAt: send.createdAt,
@@ -347,9 +370,10 @@ export async function getSendsAction(): Promise<{ data?: SendSummary[] } & Faile
 	await requireUser();
 	try {
 		const sends = await db
-			.select({ send: whatsappSends, verdict: whatsappTemplates.status })
+			.select({ send: whatsappSends, file: whatsappFiles, verdict: whatsappTemplates.status })
 			.from(whatsappSends)
 			.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+			.leftJoin(whatsappFiles, eq(whatsappSends.fileId, whatsappFiles.id))
 			.orderBy(desc(whatsappSends.createdAt))
 			.limit(100);
 		if (!sends.length) return { data: [] };
@@ -364,9 +388,10 @@ export async function getSendsAction(): Promise<{ data?: SendSummary[] } & Faile
 			)
 			.groupBy(whatsappMessages.sendId, whatsappMessages.status);
 		return {
-			data: sends.map(({ send, verdict }) =>
+			data: sends.map(({ send, file, verdict }) =>
 				summary(
 					send,
+					file,
 					verdict,
 					tallies.filter((tally) => tally.sendId === send.id),
 				),
@@ -404,12 +429,13 @@ export async function getSendAction(id: string): Promise<{ data?: SendDetail } &
 	if (!z.uuid().safeParse(id).success) return { error: "This message isn't there any more" };
 	try {
 		const [found] = await db
-			.select({ send: whatsappSends, template: whatsappTemplates })
+			.select({ send: whatsappSends, template: whatsappTemplates, file: whatsappFiles })
 			.from(whatsappSends)
 			.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+			.leftJoin(whatsappFiles, eq(whatsappSends.fileId, whatsappFiles.id))
 			.where(eq(whatsappSends.id, id));
 		if (!found) return { error: "This message isn't there any more" };
-		const { send, template } = found;
+		const { send, template, file } = found;
 
 		const messages = await db.select().from(whatsappMessages).where(eq(whatsappMessages.sendId, id));
 		const people = await db
@@ -433,7 +459,7 @@ export async function getSendAction(id: string): Promise<{ data?: SendDetail } &
 		}));
 		return {
 			data: {
-				...summary(send, template.status, tally),
+				...summary(send, file, template.status, tally),
 				language: template.language,
 				mode: connection?.mode ?? "own_number",
 				stalled: send.status === "sending" && Date.now() - lastMove > STALLED_MS,

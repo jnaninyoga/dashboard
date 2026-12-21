@@ -1,3 +1,4 @@
+import { type AttachmentKind } from "@/lib/domain/whatsapp/attachment";
 import { type Language } from "@/lib/domain/whatsapp/copy";
 import { graph } from "@/services/meta/graph";
 
@@ -15,6 +16,8 @@ export type TemplateDraft = {
 	examples: Record<string, string>;
 	footer: string;
 	buttons: TemplateButton[];
+	/** The kind of attachment above the text, and the example Meta reviews. */
+	header?: { kind: AttachmentKind; handle: string };
 };
 
 export type MetaTemplateStatus = "pending" | "approved" | "rejected" | "paused" | "disabled";
@@ -52,6 +55,9 @@ export async function createTemplate(
 			category: "MARKETING",
 			parameter_format: "NAMED",
 			components: [
+				...(draft.header
+					? [{ type: "HEADER", format: draft.header.kind.toUpperCase(), example: { header_handle: [draft.header.handle] } }]
+					: []),
 				{
 					type: "BODY",
 					text: draft.body,

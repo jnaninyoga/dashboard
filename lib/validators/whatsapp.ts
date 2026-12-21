@@ -19,6 +19,8 @@ export const whatsappMessageSchema = z.object({
 			if (problem) context.addIssue({ code: "custom", message: TEXT_PROBLEM[problem] });
 		}),
 	language: z.enum(["fr", "en", "ar"]),
+	/** The attachment, already uploaded. */
+	fileId: z.uuid().nullable().default(null),
 	clientIds,
 });
 export type WhatsappMessageInput = z.input<typeof whatsappMessageSchema>;

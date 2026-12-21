@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ATTACHMENT_PROBLEM, fileName, inspectFile, MAX_FILE_BYTES, partsOf } from "./attachment";
+import { ATTACHMENT_PROBLEM, fileName, inspectFile, MAX_FILE_BYTES, partsOf, sizeLabel } from "./attachment";
 
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -60,6 +60,8 @@ describe("inspectFile", () => {
 		expect(inspectFile(big(ascii("%PDF-1.7")))).toEqual({ problem: "too_big" });
 		expect(inspectFile(big(video("isom", "avc1")))).toEqual({ problem: "video_too_big" });
 		expect(inspectFile(big(video("qt  ", "hvc1")))).toEqual({ problem: "video_too_big" });
+		// A film of a whole class: its first bytes are enough.
+		expect(inspectFile(video("qt  ", "hvc1").slice(0, 32), 900_000_000)).toEqual({ problem: "video_too_big" });
 	});
 
 	it("has words for each problem", () => {
@@ -85,6 +87,12 @@ describe("fileName", () => {
 		expect(fileName("", "document")).toBe("document.pdf");
 		expect(fileName(".pdf", "document")).toBe("document.pdf");
 		expect(fileName(`${"a".repeat(400)}.pdf`, "document")).toHaveLength(100);
+	});
+});
+
+describe("sizeLabel", () => {
+	it("says it as a phone does", () => {
+		expect([566, 480_000, 1_049_000, 1_300_000, MAX_FILE_BYTES].map(sizeLabel)).toEqual(["1 KB", "469 KB", "1 MB", "1.2 MB", "16 MB"]);
 	});
 });
 

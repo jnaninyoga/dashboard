@@ -143,6 +143,7 @@ export const whatsappSendStatusEnum = pgEnum("whatsapp_send_status", [
 ]);
 // "sending" marks a row one worker has claimed: a crash leaves it there, and
 // it is never sent again on its own, so no phone gets a message twice.
+export const whatsappFileKindEnum = pgEnum("whatsapp_file_kind", ["image", "video", "document"]);
 export const whatsappMessageStatusEnum = pgEnum("whatsapp_message_status", [
 	"queued",
 	"sending",
@@ -504,6 +505,40 @@ export const whatsappConnection = pgTable("whatsapp_connection", {
 });
 export type WhatsappConnectionRow = typeof whatsappConnection.$inferSelect;
 
+/**
+ * An attachment she picked: complete, checked, and handed to Meta. Meta keeps
+ * its copy for 30 days, and so do we (`whatsappFileParts`); the row stays, so
+ * an old message still says what it carried.
+ */
+export const whatsappFiles = pgTable("whatsapp_files", {
+	// Made in the browser, before the first part is sent.
+	id: uuid("id").primaryKey(),
+	kind: whatsappFileKindEnum("kind").notNull(),
+	mime: text("mime").notNull(),
+	name: text("name").notNull(),
+	size: integer("size").notNull(),
+	/** A photo made small, to show with the message once the photo itself is gone. */
+	thumb: bytea("thumb"),
+	mediaId: text("media_id").notNull(),
+	/** Meta ties the id to the number it was uploaded for. */
+	mediaPhoneId: text("media_phone_id").notNull(),
+	mediaAt: timestamp("media_at").notNull(),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type WhatsappFile = typeof whatsappFiles.$inferSelect;
+
+/** The file's bytes, as they arrived: the parts come first, the file once they're all here. */
+export const whatsappFileParts = pgTable(
+	"whatsapp_file_parts",
+	{
+		fileId: uuid("file_id").notNull(),
+		part: integer("part").notNull(),
+		data: bytea("data").notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.fileId, t.part] }), index("whatsapp_file_parts_created_idx").on(t.createdAt)],
+);
+
 /** Wordings Meta reviewed, reused when she sends the same text again. */
 export const whatsappTemplates = pgTable("whatsapp_templates", {
 	id: uuid("id").defaultRandom().primaryKey(),
@@ -512,6 +547,9 @@ export const whatsappTemplates = pgTable("whatsapp_templates", {
 	fingerprint: text("fingerprint").notNull().unique(),
 	metaName: text("meta_name").notNull().unique(),
 	metaId: text("meta_id").unique(),
+	/** The kind of attachment above the text, and the file Meta reviews as its example. */
+	header: whatsappFileKindEnum("header"),
+	fileId: uuid("file_id").references(() => whatsappFiles.id, { onDelete: "set null" }),
 	category: whatsappCategoryEnum("category"),
 	status: whatsappTemplateStatusEnum("status").notNull().default("pending"),
 	rejectedReason: text("rejected_reason"),
@@ -529,6 +567,7 @@ export const whatsappSends = pgTable(
 			.notNull()
 			.references(() => whatsappTemplates.id, { onDelete: "restrict" }),
 		text: text("text").notNull(),
+		fileId: uuid("file_id").references(() => whatsappFiles.id, { onDelete: "set null" }),
 		status: whatsappSendStatusEnum("status").notNull(),
 		refusedReason: text("refused_reason"),
 		createdBy: text("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),

@@ -35,7 +35,9 @@ export type GraphOptions = {
 	token: string | null;
 	method?: "GET" | "POST" | "DELETE";
 	query?: Record<string, string>;
+	/** Sent as JSON, except a form or raw bytes, which go as they are. */
 	body?: unknown;
+	headers?: Record<string, string>;
 	fetch?: typeof fetch;
 	timeoutMs?: number;
 	appSecret?: string;
@@ -77,6 +79,7 @@ export async function graph<T>(path: string, options: GraphOptions): Promise<T> 
 	for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 	if (token !== null) url.searchParams.set("appsecret_proof", appSecretProof(token, appSecret));
 
+	const asIs = body instanceof FormData || body instanceof Uint8Array;
 	let response: Response;
 	let answer: (T & { error?: MetaError }) | null;
 	try {
@@ -84,9 +87,10 @@ export async function graph<T>(path: string, options: GraphOptions): Promise<T> 
 			method,
 			headers: {
 				...(token === null ? {} : { Authorization: `Bearer ${token}` }),
-				...(body === undefined ? {} : { "Content-Type": "application/json" }),
+				...(asIs || body === undefined ? {} : { "Content-Type": "application/json" }),
+				...options.headers,
 			},
-			body: body === undefined ? undefined : JSON.stringify(body),
+			body: asIs ? (body as BodyInit) : body === undefined ? undefined : JSON.stringify(body),
 			cache: "no-store",
 			signal: AbortSignal.timeout(timeoutMs),
 		});
