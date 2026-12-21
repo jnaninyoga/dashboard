@@ -57,4 +57,18 @@ it("a phone agrees, for everyone who shares it", async () => {
 	check("a new client agrees on the form", "id" in created && (await state(created.id!)).state === "agreed", created);
 	const quiet = await createClientAction(null, form({ fullName: "New Child", phone: "+212661000004" }));
 	check("a new child on her phone doesn't take it back", "id" in quiet && (await state(quiet.id!)).state === "agreed", quiet);
+
+	// A Stop is undone on the profile only, where she sees it.
+	await setPhoneConsentAction(other, { agreed: false, stopped: true });
+	const stopped = "+212661000003";
+	const again = await updateClientAction(other, null, form({ fullName: "Someone Else", phone: stopped, whatsappOk: "yes", whatsappOkHow: "form" }));
+	check("switched on for a phone that asked to stop: saved, still stopped, and she's told", (await state(other)).state === "stopped" && "stillStopped" in again && again.stillStopped === true, again);
+	const moved = await updateClientAction(none, null, form({ fullName: "No Phone", phone: stopped, whatsappOk: "yes", whatsappOkHow: "in_person" }));
+	check("nor by giving that phone to someone else", (await state(none)).state === "stopped" && "stillStopped" in moved && moved.stillStopped === true, moved);
+	const sibling = await createClientAction(null, form({ fullName: "Another Child", phone: stopped, whatsappOk: "yes", whatsappOkHow: "in_person" }));
+	check("nor by adding a child on it", "id" in sibling && (await state(sibling.id!)).state === "stopped" && "stillStopped" in sibling && sibling.stillStopped === true, sibling);
+	const plain = await updateClientAction(none, null, form({ fullName: "No Phone", phone: "+212661000005", whatsappOk: "yes", whatsappOkHow: "form" }));
+	check("an ordinary yes says nothing about a Stop", (await state(none)).state === "agreed" && !("stillStopped" in plain && plain.stillStopped), plain);
+	await setPhoneConsentAction(other, { agreed: true, how: "in_person" });
+	check("the profile can", (await state(other)).state === "agreed");
 });

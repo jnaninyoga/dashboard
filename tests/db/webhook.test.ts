@@ -49,6 +49,11 @@ it("what Meta reports is applied once, whatever the order", async () => {
 
 	await on([{ kind: "button", from: "+212600000005", payload: "STOP" }]);
 	check("Stop lands on the key 06… also has", !!(await phone(phoneKey("06 00 00 00 05")!))?.stopAt);
+	await on([{ kind: "button", from: "5511900000000", payload: "STOP", replyTo: "w1" }]);
+	check("Stop from another way of writing the number stops the phone we wrote to", !!(await phone("212600000001"))?.stopAt);
+	await on([{ kind: "button", from: null, payload: "STOP", replyTo: "w2" }]);
+	check("and so does one that came without a number", !!(await phone("212600000002"))?.stopAt);
+	await on([{ kind: "button", from: null, payload: "STOP", replyTo: "not ours" }]);
 	await on([{ kind: "button", from: "212600000006", payload: "OTHER" }]);
 	check("another button isn't Stop", !(await phone("212600000006")));
 

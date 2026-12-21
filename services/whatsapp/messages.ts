@@ -13,10 +13,11 @@ type Deps = { fetch?: typeof fetch };
 /**
  * The sending lock. Only the production deploy may write to clients; anywhere
  * else (a developer's machine, a preview deploy, a local production build) only
- * the numbers in WHATSAPP_TEST_RECIPIENTS get anything.
+ * the numbers in WHATSAPP_TEST_RECIPIENTS get anything. NODE_ENV is asked too,
+ * because `vercel env pull` can write VERCEL_ENV into a developer's own file.
  */
 export function maySendTo(digits: string): boolean {
-	if (process.env.VERCEL_ENV === "production") return true;
+	if (process.env.VERCEL_ENV === "production" && process.env.NODE_ENV === "production") return true;
 	const key = phoneKey(digits);
 	return key !== null && (process.env.WHATSAPP_TEST_RECIPIENTS ?? "").split(",").some((one) => phoneKey(one) === key);
 }

@@ -65,7 +65,7 @@ Ouarda asked for it (2026-12-10, through the developer): she wants WhatsApp to "
   - linked devices are unlinked once and can be linked again (WhatsApp for Windows is not supported);
   - the number sends at most 20 messages a second;
   - the contacts sync (and, if she shares it, the chat history) must be started within 24 hours, or the connection has to be redone.
-- **The server.** Vercel caps a request body at 4.5 MB, so an attachment goes up in 2 MB parts. The server puts them together, checks what they are, and uploads the file once to Meta, which gives back an id for every message. *Changed 2026-12-21:* the first design used Cloudflare R2, like Instagram. R2 has no bucket yet, Meta doesn't need a public link here, and a file meant for clients stays off the open web. Sending 250 messages at a few per second fits in one function's time limit.
+- **The server.** Vercel caps a request body at 4.5 MB, so an attachment goes up in 2 MB parts. The server puts them together, checks what they are, and uploads the file once to Meta, which gives back an id for every message. *Changed 2026-12-21:* the first design used Cloudflare R2, like Instagram. R2 has no bucket yet, Meta doesn't need a public link here, and a file meant for clients stays off the open web. All attachments together take at most 150 MB of the database, which bookings share; past that, a new one is refused. Sending 250 messages at a few per second fits in one function's time limit.
 - **Production database and deploys** (AGENTS.md). Each slice's migration reaches production before its code ships. Develop against `jnanin-pg-dev`, Meta's free test number, and test recipients only.
 - **Time and money.** Dates go through `lib/utils/time.ts`, in studio time. Meta's prices are in US dollars, so the estimate is shown in dollars ("about $1.60") and never mixed with MAD.
 
@@ -125,7 +125,7 @@ Record the outcome in this spec.
 - **The app must be subscribed to the WhatsApp account** (`POST /{waba_id}/subscribed_apps`), or no webhook arrives, even with the callback verified. Connecting any number includes this step.
 - **Statuses arrive out of order:** `delivered` came before `sent` for the same message. A status only ever moves forward.
 - **Pricing comes with each status:** `billable`, `pricing_model` ("PMP"), and `category` ("marketing" or "utility").
-- **The Stop button** arrives as a message of type `button`, with `button.payload` "STOP" and `context.id` holding the `wamid` it answers. **A typed "stop"** arrives as an ordinary `text` message.
+- **The Stop button** arrives as a message of type `button`, with `button.payload` "STOP" and `context.id` holding the `wamid` it answers. Both identify the phone to stop: some countries' numbers come back written another way than the one we wrote to. **A typed "stop"** arrives as an ordinary `text` message.
 - **The daily limit** starts at `TIER_250`.
 - **The client's chat shows** "This business uses a secure service from Meta to manage this chat". Ouarda should know before going live.
 - **Coexistence is refused for our test app (2026-12-21).** With Embedded Signup v5, Meta's window stops before asking for a number: "… can't onboard customers at the moment". Meta documents no cause for that screen. It fits its written rule that the app must belong to a Solution Partner or Tech Provider, and the test app's portfolio is neither verified nor a Tech Provider. So her own number needs, in this order: her business verified by Meta, App Review with advanced access to `whatsapp_business_management` and `whatsapp_business_messaging` (two screen recordings), then Tech Provider onboarding.
@@ -304,8 +304,8 @@ The step always shows who is left out, in groups, with the reason:
    **New template:** submit it. The send waits as `waiting_approval`, and she sees "WhatsApp is checking your message. It goes out as soon as it's approved." It can take up to a day. She can **Cancel** while it waits.
 5. **When Meta approves it** (the template-status webhook, or the next check): send every waiting send that uses it.
    **When Meta refuses it:** mark them `refused`, notify her with the reason, and keep the text so she can edit and send again. An edit is a new wording and a new review.
-6. Just before writing to a phone, its agreement is checked again: someone can stop while a message waits for approval. Sending claims queued rows a few at a time and posts each, staying under Meta's rate. The `wamid` is stored, and the send becomes `sent` when no row is queued. If the function stops midway, a morning cron (`/api/cron/whatsapp`, 9:00 UTC) and the send's page (**Resume sending**) pick up what's left. A message approved between 21:00 and 9:00 studio time, more than an hour after she wrote it, waits for that morning pass (or her **Send now**): no phone rings at night because Meta decided at night. The website's cron runs at 3:00, so it isn't used for this.
-7. A phone notification (the existing push, `lib/notifications/push.ts`) says "Sent to 39 phones", or why it was refused.
+6. Just before writing to a phone, its agreement is checked again: someone can stop while a message waits for approval. Sending claims queued rows a few at a time and posts each, staying under Meta's rate. The `wamid` is stored, and the send becomes `sent` when no row is queued. If the function stops midway, a morning cron (`/api/cron/whatsapp`, 9:00 UTC) and the send's page (**Resume sending**) pick up what's left. A message approved between 21:00 and 9:00 studio time, more than an hour after she wrote it, waits for that morning pass (or her **Send now**): no phone rings at night because Meta decided at night. The website's cron runs at 3:00, so it isn't used for this. *Added 2026-12-21:* a message goes out by itself on the day she wrote it or the next, never later. After that, "class is cancelled tomorrow" is no longer true, so an approved or paused message waits for her **Send now** or **Resume sending**. Batches of 10 leave at least 0.6 seconds apart, under the 20 messages a second her own number may send.
+7. A phone notification (the existing push, `lib/notifications/push.ts`) says "Sent to 39 phones", why it was refused, why it paused, or that it was approved and waits for the morning or for her. The same reason is only told once.
 
 An unexpected failure is logged with `logServerError(scope, error)`, never with the token or a client's phone, and returned as `{ error, ref }`.
 
@@ -362,7 +362,7 @@ Preview for Fatima B.
 - the messages that reached their phone, with status;
 - **Send a message**, which opens New message with this client picked.
 
-The client form gets the same agreement switch, with "how". It sets the agreement of the phone typed in the form.
+The client form gets the same agreement switch, with "how". It sets the agreement of the phone typed in the form: typing a new number turns it off, because nobody asked that one yet. The form never undoes a Stop, whoever the phone is given to; only **They agreed again** on the profile does.
 
 **Settings → WhatsApp** (`/settings/whatsapp`):
 
@@ -376,7 +376,7 @@ Every state on every screen has a phone layout first, checked at 320 px, 390 px 
 
 - Development uses its own Meta test WhatsApp account and Meta's free test number. That number only delivers to up to five verified numbers, so a real client can't receive a test.
 - The developer tests both sides with their own two numbers (section 0): a WhatsApp Business number as the studio, and a regular WhatsApp number as a client. Local clients in `jnanin-pg-dev` carry those numbers, never real clients' numbers. The numbers live only in `.env.local`.
-- Outside production, the sender refuses any phone that isn't in `WHATSAPP_TEST_RECIPIENTS`, as a second lock. This covers a developer whose `.env.local` points at a copy of real clients.
+- Outside production, the sender refuses any phone that isn't in `WHATSAPP_TEST_RECIPIENTS`, as a second lock. This covers a developer whose `.env.local` points at a copy of real clients. A phone the lock refuses stays in line, and the message pauses, so nothing is lost if a preview deploy ever shares the production database.
 - Webhooks reach a developer's machine through a tunnel (for example `cloudflared`), on its own Meta test app.
 
 ### 9. Security and privacy

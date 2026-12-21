@@ -15,17 +15,27 @@ export type OkHow = keyof typeof OK_HOW;
 
 type Agreement = { phone?: string; ok?: boolean; how?: OkHow };
 
+const samePhone = (before: Agreement, after: Agreement) => phoneKey(before.phone ?? "") === phoneKey(after.phone ?? "");
+
+/**
+ * Whether the client form's switch is on: as she set it (`after.ok`), or,
+ * until she touches it, as this phone stands. A phone agrees, not a client,
+ * so typing a new number turns it off: nobody asked that one yet.
+ */
+export function switchedOn(before: Agreement, after: Agreement): boolean {
+	return after.ok ?? (!!before.ok && samePhone(before, after));
+}
+
 /**
  * What saving the client form changes: a yes, taking one back, or nothing.
  * Nothing when she didn't touch the switch, so saving another detail never
- * re-dates an agreement or undoes a Stop that came in meanwhile. A phone
- * agrees, not a client: a new phone needs its own yes, and a switch left off
- * never takes back what whoever shares it agreed to.
+ * re-dates an agreement or undoes a Stop that came in meanwhile. A switch
+ * left off never takes back what whoever shares a new phone agreed to.
  */
 export function agreementToSave(before: Agreement, after: Agreement): "yes" | "no" | null {
-	const samePhone = phoneKey(before.phone ?? "") === phoneKey(after.phone ?? "");
-	if (after.ok) return before.ok && samePhone && before.how === after.how ? null : "yes";
-	return before.ok && samePhone ? "no" : null;
+	const agreedHere = !!before.ok && samePhone(before, after);
+	if (switchedOn(before, after)) return agreedHere && before.how === after.how ? null : "yes";
+	return agreedHere ? "no" : null;
 }
 
 /** Letters only, lower case, no accents: "Arrêter !" and "arreter" are the same word. */

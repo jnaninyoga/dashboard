@@ -1,6 +1,7 @@
+import { fromStudioTime, studioDateString } from "@/lib/utils/time";
 import { loadConnection, saveConnection } from "@/lib/whatsapp/connection";
 import { handleWebhookEvents } from "@/lib/whatsapp/events";
-import { deliverSend, refuseTemplate, releaseTemplate, sweepSends } from "@/lib/whatsapp/send";
+import { deliverSend, refuseTemplate, releaseTemplate, resumeSend, stopSend, sweepSends } from "@/lib/whatsapp/send";
 import { db } from "@/services/database";
 import { whatsappMessages, whatsappPhones, whatsappSends, whatsappTemplates } from "@/services/database/schema";
 
@@ -9,6 +10,7 @@ import { it } from "vitest";
 
 import { check, reset } from "./kit";
 import { settled } from "./stubs/next-server";
+import { pushed } from "./stubs/push";
 
 const conn = { mode: "own_number" as const, wabaId: "w", phoneNumberId: "p", displayPhone: "", displayName: "", token: "t", replyPhone: null };
 let calls: { to: string; fields: string }[] = [];
@@ -129,4 +131,79 @@ it("each phone is written to once, whatever happens", async () => {
 	await db.execute(sql`delete from whatsapp_connection`);
 	calls = [];
 	check("not connected: nothing goes, nothing breaks", (await sweepSends()).resumed === 0 && calls.length === 0);
+});
+
+const HOUR = 60 * 60_000;
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * HOUR);
+const noon = () => fromStudioTime(studioDateString(), "12:00");
+const told = (id: string) => pushed.filter((push) => push.tag === `wa-${id}`).map((push) => push.body);
+
+it("nothing goes out by itself days after she wrote it", async () => {
+	await reset();
+	await saveConnection(conn, null);
+
+	const waited = await make(2, { status: "waiting_approval", createdAt: daysAgo(3) });
+	await sweepSends(noon());
+	check("approved after three days: it waits for her, who's told once", calls.length === 0 && (await send(waited.s.id)).status === "waiting_approval" && !!(await send(waited.s.id)).refusedReason && told(waited.s.id).length === 1, told(waited.s.id));
+	await sweepSends(noon());
+	check("not again every morning", calls.length === 0 && told(waited.s.id).length === 1);
+	await handleWebhookEvents([{ kind: "template", metaId: waited.t.metaId!, event: "APPROVED", reason: null }], { now: noon() });
+	await settled();
+	check("nor when Meta's own word comes late", calls.length === 0 && (await send(waited.s.id)).status === "waiting_approval");
+	await resumeSend(waited.s.id);
+	check("she says so: it goes, and nothing says paused", calls.length === 2 && (await send(waited.s.id)).status === "sent" && (await send(waited.s.id)).refusedReason === null, await send(waited.s.id));
+
+	const half = await make(3, { createdAt: daysAgo(3), refusedReason: "WhatsApp needs reconnecting, in Settings. The phones left are kept." });
+	await sweepSends(noon());
+	const kept = await send(half.s.id);
+	check("stopped halfway three days ago: the rest is kept for her to decide", calls.length === 0 && kept.status === "sending" && !!kept.refusedReason?.includes("more than a day ago") && told(half.s.id).length === 1, kept);
+	await resumeSend(half.s.id);
+	check("resumed by her: it goes", calls.length === 3 && (await send(half.s.id)).status === "sent");
+
+	const yesterday = await make(1, { createdAt: daysAgo(1) });
+	await sweepSends(noon());
+	check("stopped yesterday: the morning still finishes it", calls.length === 1 && (await send(yesterday.s.id)).status === "sent");
+});
+
+it("she's told when a message stops or waits", async () => {
+	await reset();
+	await saveConnection(conn, null);
+	const slow = await make(2);
+	answer = () => err(130429);
+	await deliverSend(slow.s.id, { batch: 1 });
+	await deliverSend(slow.s.id, { batch: 1 });
+	check("paused: one notification, with why", told(slow.s.id).length === 1 && told(slow.s.id)[0].startsWith("Paused: WhatsApp asked to slow down"), told(slow.s.id));
+	await resumeSend(slow.s.id);
+	check("paused again after she resumed: told again", told(slow.s.id).length === 2, told(slow.s.id));
+	await stopSend(slow.s.id);
+
+	const evening = fromStudioTime("2026-06-15", "18:00");
+	const night = await make(1, { status: "waiting_approval", createdAt: evening });
+	await releaseTemplate(night.t.id, fromStudioTime("2026-06-15", "22:00"));
+	await releaseTemplate(night.t.id, fromStudioTime("2026-06-15", "22:01"));
+	check("approved at night: told once that it goes in the morning", calls.length === 0 && told(night.s.id).length === 1 && told(night.s.id)[0].includes("9:00"), told(night.s.id));
+	await sweepSends(fromStudioTime("2026-06-16", "09:30"));
+	check("and in the morning it goes", calls.length === 1 && (await send(night.s.id)).status === "sent" && (await send(night.s.id)).refusedReason === null);
+});
+
+it("outside production, a real client's phone stays in line", async () => {
+	await reset();
+	await saveConnection(conn, null);
+	const real = await make(2);
+	await db.update(whatsappMessages).set({ phoneKey: "212699999999" }).where(eq(whatsappMessages.phoneKey, "212600000001"));
+	await db.insert(whatsappPhones).values({ phoneKey: "212699999999", okAt: new Date(), okHow: "in_person" });
+	const stopped = await deliverSend(real.s.id);
+	const left = await statuses(real.s.id);
+	check("nothing is lost: the test phone got it, the other waits", stopped.stopped === "locked" && left.sent === 1 && left.queued === 1 && calls.length === 1, { stopped, left });
+	check("and the send says it's paused", (await send(real.s.id)).status === "sending" && !!(await send(real.s.id)).refusedReason);
+});
+
+it("stays under what WhatsApp allows her own number", async () => {
+	await reset();
+	await saveConnection(conn, null);
+	const { s } = await make(25);
+	const began = Date.now();
+	await deliverSend(s.id);
+	const seconds = (Date.now() - began) / 1000;
+	check("25 phones take over a second: under 20 a second", calls.length === 25 && 25 / seconds < 20, seconds);
 });

@@ -1,6 +1,7 @@
 "use server";
 
 import { requireUser } from "@/lib/auth/require-user";
+import { withoutVisitorData } from "@/lib/errors/redact";
 import { logServerError } from "@/lib/errors/server";
 import { type ClientListInput, clientListSchema } from "@/lib/validators/whatsapp";
 import { db } from "@/services/database";
@@ -21,7 +22,7 @@ export async function getClientListsAction(): Promise<{ data?: ClientListChoice[
 		const known = new Set(everyone.map((client) => client.id));
 		return { data: lists.map(({ id, name, clientIds }) => ({ id, name, clientIds: clientIds.filter((one) => known.has(one)) })) };
 	} catch (error) {
-		return { error: "Couldn't load your lists", ref: logServerError("Loading client lists", error) };
+		return { error: "Couldn't load your lists", ref: logServerError("Loading client lists", withoutVisitorData(error)) };
 	}
 }
 
@@ -38,7 +39,7 @@ export async function saveClientListAction(input: ClientListInput): Promise<{ da
 		if (!saved) return { error: "This list isn't there any more" };
 		return { data: { id: saved.id, name: saved.name, clientIds: saved.clientIds } };
 	} catch (error) {
-		return { error: "Couldn't save the list", ref: logServerError("Saving a client list", error) };
+		return { error: "Couldn't save the list", ref: logServerError("Saving a client list", withoutVisitorData(error)) };
 	}
 }
 
@@ -48,6 +49,6 @@ export async function deleteClientListAction(id: string): Promise<{ success?: tr
 		await db.delete(clientLists).where(eq(clientLists.id, id));
 		return { success: true };
 	} catch (error) {
-		return { error: "Couldn't delete the list", ref: logServerError("Deleting a client list", error) };
+		return { error: "Couldn't delete the list", ref: logServerError("Deleting a client list", withoutVisitorData(error)) };
 	}
 }

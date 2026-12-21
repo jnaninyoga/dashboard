@@ -4,7 +4,7 @@ import { getComposerAction, getSendAction, getSendsAction, sendWhatsappAction } 
 import { PART_BYTES } from "@/lib/domain/whatsapp/attachment";
 import { jpeg, pdf as pdfBytes, video } from "@/lib/domain/whatsapp/test-files";
 import { saveConnection } from "@/lib/whatsapp/connection";
-import { dropOldFiles, finishFile, savePart } from "@/lib/whatsapp/files";
+import { dropOldFiles, finishFile, KEPT_BYTES, savePart } from "@/lib/whatsapp/files";
 import { deliverSend, sweepSends } from "@/lib/whatsapp/send";
 import { db } from "@/services/database";
 import { clients, whatsappFileParts, whatsappFiles, whatsappMessages, whatsappPhones, whatsappSends, whatsappTemplates } from "@/services/database/schema";
@@ -141,6 +141,8 @@ it("a file goes to everyone, once", async () => {
 	});
 	const rows = await db.select().from(whatsappMessages).where(eq(whatsappMessages.sendId, gone.m.id));
 	check("nobody has it any more: said on each phone, not sent bare", sent.length === 0 && gone.d.left === 0 && rows.every((x) => x.status === "failed" && x.error?.includes("no longer kept")), rows.map((x) => x.error));
+	const bare = await sendWhatsappAction(message({ fileId: photo }));
+	check("sending it again says so before anything is kept", !!bare.error?.includes("ttach") && !bare.data, bare);
 	check("and Use again starts without it", (await getComposerAction({ from: gone.m.id })).data?.start.file === null);
 
 	// Cleaning.
@@ -158,4 +160,17 @@ it("a file goes to everyone, once", async () => {
 	await dropOldFiles(new Date());
 	check("after a month: the bytes, not the record of them", (await n(whatsappFileParts)) === 0 && (await getSendAction(m1.id)).data?.file?.name === "décembre.pdf");
 	check("wordings survive", (await db.select().from(whatsappTemplates)).length > 3);
+});
+
+it("keeps room in the database", async () => {
+	await reset();
+	await saveConnection(conn, null);
+	const part = Buffer.alloc(PART_BYTES, 1);
+	const full = Math.floor(KEPT_BYTES / PART_BYTES);
+	for (let i = 0; i < full; i++) await savePart(randomUUID(), 0, part);
+	const more = await thrown(savePart(randomUUID(), 0, part));
+	check("full: refused with a way out, and nothing kept", !!more?.startsWith("Refused") && (await n(whatsappFileParts)) === full, more);
+	await db.delete(whatsappFileParts);
+	check("and there's room again once old ones go", (await thrown(savePart(randomUUID(), 0, part))) === null);
+	await db.delete(whatsappFileParts);
 });

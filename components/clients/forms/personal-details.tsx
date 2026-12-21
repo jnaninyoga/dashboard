@@ -36,7 +36,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { shortDay } from "@/lib/domain/clients/card";
-import { OK_HOW } from "@/lib/domain/whatsapp/consent";
+import { phoneKey } from "@/lib/domain/requests/phone";
+import { OK_HOW, type OkHow, switchedOn } from "@/lib/domain/whatsapp/consent";
 import { type Discount, Gender, ReferralSource } from "@/lib/types";
 import { formatMoney } from "@/lib/utils/currency";
 import { studioDateString } from "@/lib/utils/time";
@@ -52,15 +53,19 @@ import {
 interface StepPersonalDetailsProps {
 	form: UseFormReturn<ClientFormValues>;
 	discounts: Discount[];
-	whatsappStoppedAt?: Date | null;
+	/** Where the client's phone stood on WhatsApp messages when the form opened. */
+	whatsappBefore: { phone?: string; ok?: boolean; how?: OkHow; stoppedAt?: Date | null };
 }
 
 export function StepPersonalDetails({
 	form,
 	discounts,
-	whatsappStoppedAt,
+	whatsappBefore,
 }: StepPersonalDetailsProps) {
-	const agrees = useWatch({ control: form.control, name: "whatsappOk" });
+	const [phone, ok] = useWatch({ control: form.control, name: ["phone", "whatsappOk"] });
+	const agrees = switchedOn(whatsappBefore, { phone, ok });
+	const samePhone = phoneKey(phone ?? "") === phoneKey(whatsappBefore.phone ?? "");
+	const stoppedAt = samePhone ? whatsappBefore.stoppedAt : null;
 
 	return (
 		<div className="space-y-6">
@@ -242,14 +247,16 @@ export function StepPersonalDetails({
 							render={({ field }) => (
 								<FormItem className="flex items-start gap-3">
 									<FormControl>
-										<Switch checked={!!field.value} onCheckedChange={field.onChange} className="mt-0.5" />
+										<Switch checked={agrees} onCheckedChange={field.onChange} disabled={!!stoppedAt} className="mt-0.5" />
 									</FormControl>
 									<div className="grid gap-1">
 										<FormLabel className="leading-snug">Agrees to WhatsApp messages</FormLabel>
 										<FormDescription>
-											{whatsappStoppedAt
-												? `They asked to stop on ${shortDay(studioDateString(new Date(whatsappStoppedAt)))}. Turn this on only if they said yes again since.`
-												: "Only if they told you yes. It counts for everyone on this phone."}
+											{stoppedAt
+												? `They asked to stop on ${shortDay(studioDateString(new Date(stoppedAt)))}. If they said yes again, record it on their profile, under WhatsApp.`
+												: whatsappBefore.ok && !samePhone
+													? "This number is new: turn it on only if they told you yes for it."
+													: "Only if they told you yes. It counts for everyone on this phone."}
 										</FormDescription>
 									</div>
 								</FormItem>

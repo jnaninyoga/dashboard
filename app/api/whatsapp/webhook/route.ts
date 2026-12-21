@@ -8,6 +8,9 @@ import { parseWebhook, verifySignature } from "@/services/whatsapp/webhook";
  * reviewed. Anyone can call this address, so the signature decides.
  */
 
+/** Long enough to write to every phone: without it the platform's default may cut a send short. */
+export const maxDuration = 300;
+
 /** Meta calls this once, when the address is entered in the app's settings. */
 export function GET(request: Request) {
 	const query = new URL(request.url).searchParams;

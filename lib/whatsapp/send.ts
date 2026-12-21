@@ -4,8 +4,9 @@
 
 import { consentState } from "@/lib/domain/whatsapp/consent";
 import { messageFailure, templateRefusal } from "@/lib/domain/whatsapp/delivery";
-import { maySendUnasked } from "@/lib/domain/whatsapp/hours";
+import { type Unasked, whenUnasked } from "@/lib/domain/whatsapp/hours";
 import { whatsappPushPayload } from "@/lib/domain/whatsapp/notice";
+import { HELD } from "@/lib/domain/whatsapp/state";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 import { withoutVisitorData } from "@/lib/errors/redact";
 import { logServerError } from "@/lib/errors/server";
@@ -25,7 +26,7 @@ import { GraphError } from "@/services/meta/graph";
 import { type MessageHeader, sendTemplate } from "@/services/whatsapp/messages";
 import { readTemplate } from "@/services/whatsapp/templates";
 
-import { and, count, eq, inArray, lt, notExists } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, ne, notExists, or } from "drizzle-orm";
 
 import { loadConnection, markConnectionLapsed, type WhatsappConnection } from "./connection";
 import { stopPhone } from "./consent";
@@ -36,6 +37,8 @@ type Deps = { fetch?: typeof fetch; batch?: number };
 
 /** How many phones are written to at the same time. */
 const BATCH = 10;
+/** No batch follows another sooner: WhatsApp allows her own number 20 messages a second. */
+const PACE_MS = 600;
 /** After this long, whoever was writing to a phone has died without saying how it went. */
 const HALFWAY_MS = 10 * 60 * 1000;
 /** Meta's verdict arrives by webhook; after this long we ask. */
@@ -44,12 +47,15 @@ const VERDICT_MS = 5 * 60 * 1000;
 const NOT_CONFIRMED = "Not confirmed: check in WhatsApp whether it arrived.";
 
 /** Why a send stopped with phones left: the rest waits until someone resumes it. */
-export type Paused = "lapsed" | "blocked" | "limit";
+export type Paused = "lapsed" | "blocked" | "limit" | "locked";
 const PAUSED: Record<Paused, string> = {
 	lapsed: "WhatsApp needs reconnecting, in Settings. The phones left are kept.",
 	blocked: "WhatsApp restricted the account. Open WhatsApp Business to see why. The phones left are kept.",
 	limit: "WhatsApp asked to slow down. The phones left are kept: resume in a while.",
+	locked: "It was started outside the live dashboard, where only test phones get messages. The phones left are kept: resume it here.",
 };
+/** The same words for a send that stopped on a day that has passed. */
+const PAUSED_OLD = "You wrote it more than a day ago. The phones left are kept: resume it if it's still right.";
 
 export type Delivery = { sent: number; failed: number; left: number; stopped: Paused | null };
 
@@ -57,6 +63,8 @@ export type Delivery = { sent: number; failed: number; left: number; stopped: Pa
 function pauseFor(error: GraphError): Paused | null {
 	if (error.kind === "lapsed" || error.kind === "permission") return "lapsed";
 	if (error.kind === "blocked") return "blocked";
+	// Our own lock, not Meta: this isn't production, and the phone isn't a test one.
+	if (error.kind === "refused" && error.code === undefined) return "locked";
 	// 131056 is one phone being written to too often.
 	return error.kind === "limit" && error.code !== 131056 ? "limit" : null;
 }
@@ -126,8 +134,7 @@ async function deliverOne(
 		}
 		if (error.code === undefined) {
 			// Without an answer it may have gone out: trying again could write to them twice.
-			const locked = error.kind === "refused";
-			await save({ status: "failed", error: locked ? "Not sent: outside the live site, only test phones are written to." : NOT_CONFIRMED });
+			await save({ status: "failed", error: NOT_CONFIRMED });
 			return "failed";
 		}
 		const failure = messageFailure(error.code);
@@ -141,6 +148,23 @@ async function deliverOne(
 
 async function notify(payload: Parameters<typeof whatsappPushPayload>[0]): Promise<void> {
 	await sendPush(whatsappPushPayload(payload)).catch((error) => logServerError("Notifying about a WhatsApp message", error));
+}
+
+/** Remembers why sends stopped or wait, and tells her once: the same reason again is no news. */
+async function explain(ids: string[], status: "sending" | "waiting_approval", reason: string): Promise<void> {
+	if (!ids.length) return;
+	const news = await db
+		.update(whatsappSends)
+		.set({ refusedReason: reason })
+		.where(
+			and(
+				inArray(whatsappSends.id, ids),
+				eq(whatsappSends.status, status),
+				or(isNull(whatsappSends.refusedReason), ne(whatsappSends.refusedReason, reason)),
+			),
+		)
+		.returning({ id: whatsappSends.id });
+	for (const { id } of news) await notify({ id, status: status === "sending" ? "paused" : "held", reason });
 }
 
 const unfinished = (sendId: string) =>
@@ -222,8 +246,10 @@ export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Deli
 			}
 		}
 		while (connection && !result.stopped) {
-			const messages = await claim(sendId, deps.batch ?? BATCH);
+			const batch = deps.batch ?? BATCH;
+			const messages = await claim(sendId, batch);
 			if (!messages.length) break;
+			const pace = new Promise((resolve) => setTimeout(resolve, (PACE_MS * messages.length) / BATCH));
 			// Someone can stop while a message waits for Meta's review: asked again here.
 			const phones = await db
 				.select()
@@ -244,15 +270,10 @@ export async function deliverSend(sendId: string, deps: Deps = {}): Promise<Deli
 				else result.stopped = outcome.value;
 			}
 			if (result.stopped === "lapsed") await markConnectionLapsed();
+			if (messages.length === batch) await pace;
 		}
-		if (result.stopped) {
-			await db
-				.update(whatsappSends)
-				.set({ refusedReason: PAUSED[result.stopped] })
-				.where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "sending")));
-		} else {
-			await finishSend(sendId);
-		}
+		if (result.stopped) await explain([sendId], "sending", PAUSED[result.stopped]);
+		else await finishSend(sendId);
 	}
 	const [{ n }] = await db.select({ n: count() }).from(whatsappMessages).where(unfinished(sendId));
 	return { ...result, left: n };
@@ -266,17 +287,20 @@ async function deliverEach(sendIds: string[]): Promise<void> {
 }
 
 /**
- * Approved: the sends that waited for this wording go out, except at night.
- * Those stay waiting, for the morning pass or for her to send them herself.
+ * Approved: the sends that waited for this wording go out, except at night or
+ * days after she wrote them. Those stay waiting, and she's told: the morning
+ * pass sends the first kind, only she can send the second.
  */
 export async function releaseTemplate(templateId: string, now: Date = new Date()): Promise<void> {
 	const waiting = await db
 		.select({ id: whatsappSends.id, createdAt: whatsappSends.createdAt })
 		.from(whatsappSends)
 		.where(and(eq(whatsappSends.templateId, templateId), eq(whatsappSends.status, "waiting_approval")));
-	const due = waiting.filter((send) => maySendUnasked(send.createdAt, now)).map((send) => send.id);
-	await startSends(due);
-	await deliverEach(due);
+	const those = (when: Unasked) => waiting.filter((send) => whenUnasked(send.createdAt, now) === when).map((send) => send.id);
+	await explain(those("morning"), "waiting_approval", HELD.morning);
+	await explain(those("ask"), "waiting_approval", HELD.ask);
+	await startSends(those("now"));
+	await deliverEach(those("now"));
 }
 
 /** Moves sends from waiting to going out. One she cancelled meanwhile stays cancelled. */
@@ -284,7 +308,7 @@ async function startSends(ids: string[]): Promise<void> {
 	if (!ids.length) return;
 	await db
 		.update(whatsappSends)
-		.set({ status: "sending" })
+		.set({ status: "sending", refusedReason: null })
 		.where(and(inArray(whatsappSends.id, ids), eq(whatsappSends.status, "waiting_approval")));
 }
 
@@ -341,6 +365,8 @@ export async function resumeSend(sendId: string): Promise<Delivery> {
 		.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
 		.where(and(eq(whatsappSends.id, sendId), eq(whatsappTemplates.status, "approved")));
 	if (approved) await startSends([sendId]);
+	// If it stops again, that's news again.
+	await db.update(whatsappSends).set({ refusedReason: null }).where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "sending")));
 	await closeHalfway(new Date(), sendId);
 	return deliverSend(sendId);
 }
@@ -365,7 +391,8 @@ export async function stopSend(sendId: string): Promise<boolean> {
 /**
  * The morning pass for what a lost webhook, a night or an interrupted run left
  * behind: phones left halfway, verdicts nobody heard, sends that stopped, and
- * attachments past their time.
+ * attachments past their time. A send that stopped days ago isn't taken up
+ * again without her.
  */
 export async function sweepSends(now: Date = new Date()): Promise<{ resumed: number; unconfirmed: number; checked: number }> {
 	const unconfirmed = await closeHalfway(now);
@@ -389,7 +416,13 @@ export async function sweepSends(now: Date = new Date()): Promise<{ resumed: num
 		);
 	}
 
-	const interrupted = await db.select({ id: whatsappSends.id }).from(whatsappSends).where(eq(whatsappSends.status, "sending"));
-	await deliverEach(interrupted.map((send) => send.id));
-	return { resumed: interrupted.length, unconfirmed, checked };
+	const interrupted = await db
+		.select({ id: whatsappSends.id, createdAt: whatsappSends.createdAt })
+		.from(whatsappSends)
+		.where(eq(whatsappSends.status, "sending"));
+	const old = interrupted.filter((send) => whenUnasked(send.createdAt, now) === "ask").map((send) => send.id);
+	const recent = interrupted.map((send) => send.id).filter((id) => !old.includes(id));
+	await explain(old, "sending", PAUSED_OLD);
+	await deliverEach(recent);
+	return { resumed: recent.length, unconfirmed, checked };
 }

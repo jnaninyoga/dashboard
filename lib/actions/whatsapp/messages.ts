@@ -79,7 +79,7 @@ export async function getPresetClientsAction(preset: Preset): Promise<{ data?: C
 		);
 		return { data: matching.map(choice) };
 	} catch (error) {
-		return { error: "Couldn't load these clients", ref: logServerError("Loading clients for a message", error) };
+		return { error: "Couldn't load these clients", ref: logServerError("Loading clients for a message", withoutVisitorData(error)) };
 	}
 }
 
@@ -104,7 +104,7 @@ export async function searchClientsAction(query: string): Promise<{ data?: Clien
 			.limit(10);
 		return { data: rows };
 	} catch (error) {
-		return { error: "Couldn't search your clients", ref: logServerError("Searching clients for a message", error) };
+		return { error: "Couldn't search your clients", ref: logServerError("Searching clients for a message", withoutVisitorData(error)) };
 	}
 }
 
@@ -247,7 +247,7 @@ export async function sendWhatsappAction(
 		if (!connection || connection.brokenAt) return { error: NOT_CONNECTED };
 
 		const file = fileId ? await loadFile(fileId) : null;
-		if (fileId && !file) return { error: "The attachment isn't there any more. Attach it again." };
+		if (fileId && !(file && (await isKept(fileId)))) return { error: "The attachment isn't there any more. Attach it again." };
 
 		const { candidates, recipients, leftOut } = await audienceOf(clientIds, text);
 		if (leftOut.length || candidates.length < clientIds.length) {
@@ -398,7 +398,7 @@ export async function getSendsAction(): Promise<{ data?: SendSummary[] } & Faile
 			),
 		};
 	} catch (error) {
-		return { error: "Couldn't load your messages", ref: logServerError("Loading WhatsApp messages", error) };
+		return { error: "Couldn't load your messages", ref: logServerError("Loading WhatsApp messages", withoutVisitorData(error)) };
 	}
 }
 

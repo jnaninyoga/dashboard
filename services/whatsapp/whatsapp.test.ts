@@ -214,7 +214,13 @@ describe("the sending lock", () => {
 	});
 	it("in production everyone can", () => {
 		vi.stubEnv("VERCEL_ENV", "production");
+		vi.stubEnv("NODE_ENV", "production");
 		expect(maySendTo("212600000002")).toBe(true);
+	});
+	it("a dev server holding production's settings is not production", () => {
+		vi.stubEnv("VERCEL_ENV", "production");
+		vi.stubEnv("NODE_ENV", "development");
+		expect(maySendTo("212600000002")).toBe(false);
 	});
 });
 

@@ -9,6 +9,8 @@ import { sweepSends } from "@/lib/whatsapp/send";
  * Only Vercel knows the secret.
  */
 export const dynamic = "force-dynamic";
+/** Long enough to write to every phone: without it the platform's default may cut a send short. */
+export const maxDuration = 300;
 
 export async function GET(request: Request) {
 	const secret = process.env.CRON_SECRET;

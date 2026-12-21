@@ -6,6 +6,9 @@ import { getSendAction } from "@/lib/actions/whatsapp/messages";
 
 import { ArrowLeft } from "iconsax-reactjs";
 
+/** For the actions of this page, which write to every phone. Without it the platform's default may cut a send short. */
+export const maxDuration = 300;
+
 export default async function MessagePage({ params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	const { data: send, error, ref } = await getSendAction(id);

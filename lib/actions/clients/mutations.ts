@@ -120,6 +120,7 @@ export async function createClientAction(
 
 	try {
 		let clientWithId: { id: string }[] = [];
+		let stillStopped = false;
 
 		await db.transaction(async (tx) => {
 			let discountName = "No discount";
@@ -173,7 +174,7 @@ export async function createClientAction(
 			const newClientId = clientWithId[0].id;
 
 			const agreement = whatsappChange(formData);
-			if (agreement) await recordConsent(phone, agreement, tx);
+			if (agreement) stillStopped = (await recordConsent(phone, agreement, { executor: tx })) === "stopped";
 
 			const logsToInsert: NewHealthLog[] = [];
 			const nowStr = studioDateString();
@@ -223,7 +224,7 @@ export async function createClientAction(
 		});
 
 		revalidatePath("/clients");
-		return { success: true, id: clientWithId[0]?.id };
+		return { success: true, id: clientWithId[0]?.id, stillStopped };
 	} catch (err: unknown) {
 		// The raw message (database or Google) means nothing to the operator;
 		// the code ties her report to the logged cause.
@@ -277,6 +278,7 @@ export async function updateClientAction(
 	const { healthLogs: submittedLogs } = parsed.data;
 
 	try {
+		let stillStopped = false;
 		await db.transaction(async (tx) => {
 			const {
 				healthLogs: _healthLogs,
@@ -294,7 +296,7 @@ export async function updateClientAction(
 				.where(eq(clients.id, id));
 
 			const agreement = whatsappChange(formData);
-			if (agreement) await recordConsent(parsed.data.phone, agreement, tx);
+			if (agreement) stillStopped = (await recordConsent(parsed.data.phone, agreement, { executor: tx })) === "stopped";
 
 			const existingLogs = await tx.query.healthLogs.findMany({
 				where: eq(healthLogs.clientId, id),
@@ -423,7 +425,7 @@ export async function updateClientAction(
 		}
 
 		revalidatePath("/clients");
-		return { success: true };
+		return { success: true, stillStopped };
 	} catch (error) {
 		return { error: "Failed to update client", ref: logServerError("Error updating client", error) };
 	}

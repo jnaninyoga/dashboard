@@ -9,7 +9,6 @@ import { type MessageStatus } from "@/lib/domain/whatsapp/delivery";
 import { fillText } from "@/lib/domain/whatsapp/text";
 import { withoutVisitorData } from "@/lib/errors/redact";
 import { logServerError } from "@/lib/errors/server";
-import { loadConsent } from "@/lib/whatsapp/audience-data";
 import { type ConsentChange, consentChangeSchema, recordConsent } from "@/lib/whatsapp/consent";
 import { db } from "@/services/database";
 import { clients, whatsappMessages, whatsappPhones, whatsappSends } from "@/services/database/schema";
@@ -78,7 +77,7 @@ export async function getClientWhatsappAction(
 			},
 		};
 	} catch (error) {
-		return { error: "Couldn't read the WhatsApp agreement", ref: logServerError("Reading a WhatsApp agreement", error) };
+		return { error: "Couldn't read the WhatsApp agreement", ref: logServerError("Reading a WhatsApp agreement", withoutVisitorData(error)) };
 	}
 }
 
@@ -93,9 +92,9 @@ export async function setPhoneConsentAction(
 	try {
 		const [client] = await db.select({ phone: clients.phone }).from(clients).where(eq(clients.id, clientId));
 		if (!client) return { error: "This client isn't there any more" };
-		if (!(await recordConsent(client.phone, parsed.data))) return { error: "This phone can't receive WhatsApp" };
+		if ((await recordConsent(client.phone, parsed.data, { overStop: true })) === "unusable") return { error: "This phone can't receive WhatsApp" };
 	} catch (error) {
-		return { error: "Couldn't save the agreement", ref: logServerError("Saving a WhatsApp agreement", error) };
+		return { error: "Couldn't save the agreement", ref: logServerError("Saving a WhatsApp agreement", withoutVisitorData(error)) };
 	}
 	revalidatePath("/clients", "layout");
 	revalidatePath("/messages", "layout");
@@ -118,13 +117,13 @@ export async function markAgreedAction(
 	try {
 		const picked = await db.select({ phone: clients.phone }).from(clients).where(inArray(clients.id, parsed.data.clientIds));
 		const phones = new Map(picked.flatMap(({ phone }) => (phoneKey(phone) ? [[phoneKey(phone)!, phone] as const] : [])));
-		const known = await loadConsent([...phones.keys()]);
-		const asked = [...phones].filter(([key]) => consentState(known.get(key)) !== "stopped");
-		await db.transaction(async (tx) => {
-			for (const [, phone] of asked) await recordConsent(phone, { agreed: true, how: parsed.data.how }, tx);
+		const saved = await db.transaction(async (tx) => {
+			const outcomes = [];
+			for (const phone of phones.values()) outcomes.push(await recordConsent(phone, { agreed: true, how: parsed.data.how }, { executor: tx }));
+			return outcomes.filter((outcome) => outcome === "saved").length;
 		});
 		revalidatePath("/clients", "layout");
-		return { data: { phones: asked.length } };
+		return { data: { phones: saved } };
 	} catch (error) {
 		return { error: "Couldn't save the agreements", ref: logServerError("Saving WhatsApp agreements", withoutVisitorData(error)) };
 	}

@@ -188,13 +188,13 @@ export function NewMessageSheet({
 		setLanguage(nextLanguage);
 		draft.save({ text: next, language: nextLanguage });
 	};
-	const close = () => {
-		draft.clear();
-		onOpenChange(false);
-	};
-
 	const connection = composer?.connection;
 	const ready = connection && !connection.lapsed;
+	const close = () => {
+		// Only words she had in front of her: a form that never opened keeps them for next time.
+		if (ready) draft.clear();
+		onOpenChange(false);
+	};
 	const wording = textProblem(text);
 	const tooMany = composer ? limitProblem(newPhones, composer) : null;
 	const nobody = !people.length

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sendState, tally } from "./state";
+import { HELD, sendState, tally } from "./state";
 
 const counts = { queued: 0, sending: 0, sent: 0, delivered: 0, read: 0, failed: 0, held_back: 0 };
 const send = (more: Partial<Parameters<typeof sendState>[0]>) =>
@@ -35,6 +35,10 @@ describe("sendState", () => {
 	it("waits for WhatsApp, then for the morning", () => {
 		expect(send({ status: "waiting_approval", approved: false })).toMatchObject({ label: "Being checked", tone: "active" });
 		expect(send({ status: "waiting_approval", approved: true })).toMatchObject({ label: "Approved", line: "It goes out in the morning" });
+	});
+	it("says when it waits for her instead", () => {
+		expect(send({ status: "waiting_approval", approved: true, refusedReason: HELD.ask })).toMatchObject({ label: "Approved", tone: "warning", line: HELD.ask });
+		expect(send({ status: "waiting_approval", approved: true, refusedReason: HELD.morning })).toMatchObject({ tone: "active", line: "It goes out in the morning" });
 	});
 	it("counts along while it goes out, and says when it stopped", () => {
 		const half = { ...counts, sent: 12, queued: 28 };

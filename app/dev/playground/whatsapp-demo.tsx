@@ -51,6 +51,14 @@ export function WhatsappDemo() {
 					initialData={{ id: client, fullName: "Salma Benali", phone: "+212600000000", whatsappOk: true, whatsappOkHow: "in_person" }}
 				/>
 			</div>
+			<div data-testid="whatsapp-form-stopped">
+				<ClientForm
+					mode="edit"
+					discounts={[]}
+					initialData={{ id: client, fullName: "Salma Benali", phone: "+212600000000", whatsappOk: false }}
+					whatsappStoppedAt={new Date("2026-12-05T10:00:00Z")}
+				/>
+			</div>
 		</section>
 	);
 }

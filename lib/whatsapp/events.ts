@@ -86,6 +86,13 @@ async function awaitingAnId(): Promise<boolean> {
 	return template !== undefined;
 }
 
+/** The phone one of our messages went to. */
+async function phoneOf(wamid: string | undefined): Promise<string | null> {
+	if (!wamid) return null;
+	const [message] = await db.select({ phoneKey: whatsappMessages.phoneKey }).from(whatsappMessages).where(eq(whatsappMessages.wamid, wamid));
+	return message?.phoneKey ?? null;
+}
+
 /** The language of the last message this phone got, so the answer matches it. */
 async function lastLanguage(key: string) {
 	const [last] = await db
@@ -147,11 +154,12 @@ async function applyEvent(event: WebhookEvent, now: Date, deps: Deps): Promise<b
 			return true;
 		case "button":
 		case "text": {
-			const key = phoneKey(event.from);
-			if (!key) return true;
+			const key = event.from === null ? null : phoneKey(event.from);
 			if (event.kind === "button" ? event.payload === STOP_PAYLOAD : isStopWord(event.body)) {
-				await stopPhone(key, now);
-			} else if (event.kind === "text") {
+				// Some countries' numbers come back written another way than the one we
+				// wrote to, so the phone that got the message they answer stops too.
+				for (const one of new Set([key, await phoneOf(event.replyTo)])) if (one) await stopPhone(one, now);
+			} else if (event.kind === "text" && key) {
 				// A failed answer is not worth asking Meta to send the webhook again.
 				await autoReply(key, now, deps).catch((error) =>
 					logServerError("Answering for the announcements number", withoutVisitorData(error)),

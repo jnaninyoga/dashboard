@@ -10,13 +10,17 @@ export function verifySignature(rawBody: string, header: string | null, appSecre
 	return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/** Who wrote: Meta may leave the number out when it knows the person another way. */
+type Sender = { from: string; replyTo?: string } | { from: null; replyTo: string };
+
 export type WebhookEvent =
 	| { kind: "status"; wamid: string; status: "sent" | "delivered" | "read" | "failed"; errorCode?: number }
 	| { kind: "template"; metaId: string; event: string; reason: string | null }
 	| { kind: "category"; metaId: string; category: TemplateCategory }
-	| { kind: "button"; from: string; payload: string }
+	/** `replyTo` is the id of our message they tapped or answered, when Meta gives it. */
+	| ({ kind: "button"; payload: string } & Sender)
 	/** `body` is empty for a photo, a voice note or anything else without words. */
-	| { kind: "text"; from: string; body: string }
+	| ({ kind: "text"; body: string } & Sender)
 	| { kind: "account"; event: string };
 
 type Json = Record<string, unknown>;
@@ -39,12 +43,15 @@ function statusEvent(item: Json): WebhookEvent | null {
 }
 
 function messageEvent(item: Json): WebhookEvent | null {
-	const { from, type } = item;
-	if (typeof from !== "string" || typeof type !== "string" || NOT_A_REPLY.has(type)) return null;
-	if (type === "button") return { kind: "button", from, payload: asText(asObject(item.button).payload) ?? "" };
+	const { type } = item;
+	const from = typeof item.from === "string" ? item.from : null;
+	const replyTo = asText(asObject(item.context).id);
+	const sender: Sender | null = from !== null ? { from, ...(replyTo ? { replyTo } : {}) } : replyTo ? { from: null, replyTo } : null;
+	if (!sender || typeof type !== "string" || NOT_A_REPLY.has(type)) return null;
+	if (type === "button") return { kind: "button", ...sender, payload: asText(asObject(item.button).payload) ?? "" };
 	const pressed = asObject(asObject(item.interactive).button_reply).id;
-	if (type === "interactive" && typeof pressed === "string") return { kind: "button", from, payload: pressed };
-	return { kind: "text", from, body: type === "text" ? (asText(asObject(item.text).body) ?? "") : "" };
+	if (type === "interactive" && typeof pressed === "string") return { kind: "button", ...sender, payload: pressed };
+	return { kind: "text", ...sender, body: type === "text" ? (asText(asObject(item.text).body) ?? "") : "" };
 }
 
 function changeEvents(field: unknown, value: Json): (WebhookEvent | null)[] {

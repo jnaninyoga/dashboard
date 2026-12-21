@@ -10,6 +10,7 @@ import { SendPage } from "@/components/whatsapp/send-detail";
 import { SendsList } from "@/components/whatsapp/sends-list";
 import { type Composer, type SendDetail, type SendSummary, type SentFile } from "@/lib/actions/whatsapp/messages";
 import { type LeftOut, type Recipient } from "@/lib/domain/whatsapp/audience";
+import { HELD } from "@/lib/domain/whatsapp/state";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 
 import { Message } from "iconsax-reactjs";
@@ -152,6 +153,7 @@ const details = {
 	"old photo": { ...detail, file: { ...pdf, kind: "image", name: "voeux.jpg" } },
 	waiting: { ...detail, ...queued, status: "waiting_approval", approved: false },
 	night: { ...detail, ...queued, status: "waiting_approval", approved: true },
+	late: { ...detail, ...queued, status: "waiting_approval", approved: true, refusedReason: HELD.ask },
 	paused: { ...detail, status: "sending", refusedReason: "WhatsApp needs reconnecting, in Settings.", counts: { ...none, sent: 3, queued: 2 } },
 	refused: { ...detail, ...queued, status: "refused", refusedReason: "The text doesn't match the language you picked." },
 } satisfies Record<string, SendDetail>;

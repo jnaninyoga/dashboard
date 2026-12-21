@@ -11,7 +11,7 @@ import { useConfirm } from "@/components/feedback/confirm";
 import { Button } from "@/components/ui/button";
 import { cancelSendAction, resumeSendAction, type SendDetail, type SendRow } from "@/lib/actions/whatsapp/messages";
 import { type MessageStatus } from "@/lib/domain/whatsapp/delivery";
-import { sendState, tally } from "@/lib/domain/whatsapp/state";
+import { HELD, sendState, tally } from "@/lib/domain/whatsapp/state";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { cn } from "@/lib/utils/ui";
 
@@ -99,6 +99,14 @@ function SendNotice({ send, left }: { send: SendDetail; left: number }) {
 
 	if (send.status === "waiting_approval") {
 		const stop = cancel("Cancel message", "Cancel this message?", "Nobody has got it yet, and nobody will.");
+		if (send.approved && send.refusedReason === HELD.ask) {
+			return (
+				<Notice icon={<Clock size={24} variant="Bulk" />} tone="warning" title="Approved, and waiting for you" detail={HELD.ask}>
+					{go("Send now")}
+					{stop}
+				</Notice>
+			);
+		}
 		return send.approved ? (
 			<Notice icon={<Moon size={24} variant="Bulk" />} tone="active" title="Approved. It goes out in the morning." detail="It was approved in the evening, so phones stay quiet until 9:00.">
 				{go("Send now")}

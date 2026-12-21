@@ -9,7 +9,7 @@ import { GraphError } from "@/services/meta/graph";
 import { type MediaFile, uploadMedia } from "@/services/whatsapp/media";
 import { type WaCredentials } from "@/services/whatsapp/templates";
 
-import { and, asc, eq, lt, notExists, or } from "drizzle-orm";
+import { and, asc, eq, lt, notExists, or, sql } from "drizzle-orm";
 
 import { Refused } from "./refused";
 
@@ -19,6 +19,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Meta forgets a file after 30 days: it gets a fresh copy a little before. */
 const MEDIA_DAYS = 25;
 const KEPT_DAYS = 30;
+/** All the bytes kept together: a third of the free database, which bookings and clients share. */
+export const KEPT_BYTES = 150 * 1024 * 1024;
 
 const daysBefore = (now: Date, days: number) => new Date(now.getTime() - days * DAY_MS);
 
@@ -27,8 +29,15 @@ export class FileGone extends Error {
 	readonly name = "FileGone";
 }
 
-/** Keeps one part. Sent again after a lost answer, it replaces the first. */
+/**
+ * Keeps one part. Sent again after a lost answer, it replaces the first.
+ * Throws `Refused` when attachments already fill their share of the database.
+ */
 export async function savePart(fileId: string, part: number, data: Buffer): Promise<void> {
+	const [{ kept }] = await db.select({ kept: sql<number>`coalesce(sum(octet_length(${whatsappFileParts.data})), 0)::float8` }).from(whatsappFileParts);
+	if (kept + data.length > KEPT_BYTES) {
+		throw new Refused("There's no room for more attachments: old ones are deleted after 30 days. Pick a smaller file, or send the message without one.");
+	}
 	await db
 		.insert(whatsappFileParts)
 		.values({ fileId, part, data })

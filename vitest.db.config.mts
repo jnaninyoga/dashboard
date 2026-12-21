@@ -12,6 +12,7 @@ export default defineConfig({
 			{ find: "next/cache", replacement: at("./tests/db/stubs/next-cache.ts") },
 			{ find: "next/server", replacement: at("./tests/db/stubs/next-server.ts") },
 			{ find: "@/lib/auth/require-user", replacement: at("./tests/db/stubs/require-user.ts") },
+			{ find: "@/lib/notifications/push", replacement: at("./tests/db/stubs/push.ts") },
 			{ find: "@/services/google", replacement: at("./tests/db/stubs/google.ts") },
 			{ find: "@", replacement: at("./") },
 		],

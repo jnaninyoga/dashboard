@@ -5,6 +5,9 @@ import { getSendsAction } from "@/lib/actions/whatsapp/messages";
 
 import { Message } from "iconsax-reactjs";
 
+/** For the actions of this page, which write to every phone. Without it the platform's default may cut a send short. */
+export const maxDuration = 300;
+
 /** What she sent to her clients on WhatsApp, the newest first, and how it went. */
 export default async function MessagesPage() {
 	const { data, error } = await getSendsAction();

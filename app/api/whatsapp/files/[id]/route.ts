@@ -17,6 +17,8 @@ import { z } from "zod";
  * one page run one after another: an upload would hold up the rest of the form.
  */
 export const dynamic = "force-dynamic";
+/** Long enough to hand a 16 MB video to Meta. */
+export const maxDuration = 300;
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -46,6 +48,7 @@ export async function PUT(request: Request, context: Context) {
 		await savePart(id, part, data);
 		return Response.json({ ok: true });
 	} catch (error) {
+		if (error instanceof Refused) return say(error.message, 422);
 		return say("Couldn't upload the file", 500, logServerError("Saving part of an attachment", withoutVisitorData(error)));
 	}
 }

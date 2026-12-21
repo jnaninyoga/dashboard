@@ -70,7 +70,15 @@ describe("parseWebhook", () => {
 					],
 				}),
 			),
-		).toEqual([{ kind: "button", from: "212600000001", payload: "STOP" }]));
+		).toEqual([{ kind: "button", from: "212600000001", payload: "STOP", replyTo: "wamid.1" }]));
+
+	it("keeps a tap without a phone number when it answers one of our messages", () => {
+		const tap = { type: "button", button: { payload: "STOP", text: "Stop" } };
+		expect(parseWebhook(change("messages", { messages: [{ ...tap, context: { id: "wamid.1" } }] }))).toEqual([
+			{ kind: "button", from: null, payload: "STOP", replyTo: "wamid.1" },
+		]);
+		expect(parseWebhook(change("messages", { messages: [tap] }))).toEqual([]);
+	});
 
 	it("an interactive reply counts as a button", () =>
 		expect(
