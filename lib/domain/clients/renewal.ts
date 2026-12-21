@@ -43,12 +43,13 @@ const lastActive = (card: Card) => card.lastUsedAt ?? card.activatedAt;
  * Whether a client needs a new card soon, from all their cards, on `today`
  * (a studio day). With credits to use: when every card they can use ends
  * within a week, or when two or fewer credits are left and they still come.
- * With none: when their last card ended or was used up in the last month.
+ * With none: when their last card ended or was used up in the last month
+ * (or in the last `lapsedWithin` days).
  */
-export function renewalFor(cards: Card[], today: string): Renewal | null {
+export function renewalFor(cards: Card[], today: string, lapsedWithin = LAPSED_WITHIN_DAYS): Renewal | null {
 	const open = cards.filter((card) => card.status !== "cancelled");
 	const usable = open.filter((card) => cardState(card, today) === "active");
-	const since = addDays(today, -LAPSED_WITHIN_DAYS);
+	const since = addDays(today, -lapsedWithin);
 
 	if (usable.length) {
 		const credits = usable.reduce((sum, card) => sum + card.remainingCredits, 0);
