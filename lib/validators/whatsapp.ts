@@ -1,0 +1,31 @@
+import { TEXT_PROBLEM, textProblem, tidyText } from "@/lib/domain/whatsapp/text";
+
+import { z } from "zod";
+
+const clientIds = z
+	.array(z.uuid())
+	.min(1, { message: "Pick at least one client." })
+	.max(1000)
+	.transform((ids) => [...new Set(ids)]);
+
+export const whatsappMessageSchema = z.object({
+	/** Made when she opens the form, so sending again after a lost answer never sends twice. */
+	id: z.uuid(),
+	text: z
+		.string()
+		.transform(tidyText)
+		.superRefine((text, context) => {
+			const problem = textProblem(text);
+			if (problem) context.addIssue({ code: "custom", message: TEXT_PROBLEM[problem] });
+		}),
+	language: z.enum(["fr", "en", "ar"]),
+	clientIds,
+});
+export type WhatsappMessageInput = z.input<typeof whatsappMessageSchema>;
+
+export const clientListSchema = z.object({
+	id: z.uuid().optional(),
+	name: z.string().trim().min(1, { message: "Give the list a name." }).max(60),
+	clientIds,
+});
+export type ClientListInput = z.input<typeof clientListSchema>;

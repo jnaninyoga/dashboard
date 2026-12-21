@@ -8,7 +8,7 @@ import { type ClientWhatsapp } from "@/lib/actions/whatsapp/consent";
 const number = { connected: true as const, displayName: "Jnanin Yoga", displayPhone: "+212 6 00 00 00 00" };
 
 const client = "00000000-0000-0000-0000-000000000000";
-const phone: ClientWhatsapp = { state: "not_asked", okAt: null, okHow: null, stopAt: null, sharedWith: [], phoneUsable: true };
+const phone: ClientWhatsapp = { state: "not_asked", okAt: null, okHow: null, stopAt: null, sharedWith: [], phoneUsable: true, messages: [] };
 const family = [
 	{ id: "1", fullName: "Yasmine Benali" },
 	{ id: "2", fullName: "Adam Benali" },

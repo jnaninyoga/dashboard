@@ -1,3 +1,5 @@
+import { type GraphErrorKind } from "@/services/meta/graph";
+
 export type MessageStatus = "queued" | "sending" | "sent" | "delivered" | "read" | "failed" | "held_back";
 export type ReportedStatus = Exclude<MessageStatus, "queued" | "sending">;
 
@@ -52,3 +54,14 @@ const REFUSALS: Record<string, string> = {
 export function templateRefusal(reason: string | null | undefined): string {
 	return REFUSALS[reason ?? ""] ?? "WhatsApp refused this wording.";
 }
+
+/** Why a call to WhatsApp failed before anything was sent, in her words. */
+export const GRAPH_PROBLEM: Record<GraphErrorKind, string> = {
+	lapsed: "WhatsApp needs reconnecting, in Settings.",
+	permission: "WhatsApp needs reconnecting, in Settings.",
+	refused: "WhatsApp refused this wording. Try fewer fields, or more words around them.",
+	limit: "WhatsApp asked to slow down. Try again in a few minutes.",
+	blocked: "WhatsApp restricted the account. Open WhatsApp Business to see why.",
+	unavailable: "WhatsApp isn't answering. Nothing was sent: try again in a moment.",
+	unknown: "WhatsApp refused the message. Nothing was sent.",
+};

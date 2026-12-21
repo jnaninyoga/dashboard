@@ -4,6 +4,7 @@
 
 import { consentState } from "@/lib/domain/whatsapp/consent";
 import { messageFailure, templateRefusal } from "@/lib/domain/whatsapp/delivery";
+import { maySendUnasked } from "@/lib/domain/whatsapp/hours";
 import { whatsappPushPayload } from "@/lib/domain/whatsapp/notice";
 import { fieldsUsed } from "@/lib/domain/whatsapp/text";
 import { withoutVisitorData } from "@/lib/errors/redact";
@@ -224,14 +225,27 @@ async function deliverEach(sendIds: string[]): Promise<void> {
 	}
 }
 
-/** Approved: the sends that waited for this wording go out. */
-export async function releaseTemplate(templateId: string): Promise<void> {
-	const released = await db
+/**
+ * Approved: the sends that waited for this wording go out, except at night.
+ * Those stay waiting, for the morning pass or for her to send them herself.
+ */
+export async function releaseTemplate(templateId: string, now: Date = new Date()): Promise<void> {
+	const waiting = await db
+		.select({ id: whatsappSends.id, createdAt: whatsappSends.createdAt })
+		.from(whatsappSends)
+		.where(and(eq(whatsappSends.templateId, templateId), eq(whatsappSends.status, "waiting_approval")));
+	const due = waiting.filter((send) => maySendUnasked(send.createdAt, now)).map((send) => send.id);
+	await startSends(due);
+	await deliverEach(due);
+}
+
+/** Moves sends from waiting to going out. One she cancelled meanwhile stays cancelled. */
+async function startSends(ids: string[]): Promise<void> {
+	if (!ids.length) return;
+	await db
 		.update(whatsappSends)
 		.set({ status: "sending" })
-		.where(and(eq(whatsappSends.templateId, templateId), eq(whatsappSends.status, "waiting_approval")))
-		.returning({ id: whatsappSends.id });
-	await deliverEach(released.map((send) => send.id));
+		.where(and(inArray(whatsappSends.id, ids), eq(whatsappSends.status, "waiting_approval")));
 }
 
 /** Refused: the sends that waited for it don't go, and she's told why. */
@@ -246,8 +260,8 @@ export async function refuseTemplate(templateId: string, reason: string | null):
 }
 
 /** What Meta's decision means for the sends waiting on a wording. */
-export async function settleTemplate(template: WhatsappTemplate): Promise<void> {
-	if (template.status === "approved") await releaseTemplate(template.id);
+export async function settleTemplate(template: WhatsappTemplate, now?: Date): Promise<void> {
+	if (template.status === "approved") await releaseTemplate(template.id, now);
 	else if (template.status !== "pending") await refuseTemplate(template.id, template.rejectedReason);
 }
 
@@ -263,19 +277,64 @@ export async function checkTemplate(connection: WhatsappConnection, template: Wh
 	await settleTemplate(saved);
 }
 
-/**
- * The daily pass for what a lost webhook or an interrupted run left behind:
- * phones left halfway, verdicts nobody heard, sends that stopped.
- */
-export async function sweepSends(now: Date = new Date()): Promise<{ resumed: number; unconfirmed: number; checked: number }> {
-	const unconfirmed = await db
+/** Phones left halfway by a run that died: they may have got it, so they're never written to again. */
+async function closeHalfway(now: Date, sendId?: string): Promise<number> {
+	const closed = await db
 		.update(whatsappMessages)
 		.set({ status: "failed", error: NOT_CONFIRMED, updatedAt: now })
-		.where(and(eq(whatsappMessages.status, "sending"), lt(whatsappMessages.updatedAt, new Date(now.getTime() - HALFWAY_MS))))
+		.where(
+			and(
+				eq(whatsappMessages.status, "sending"),
+				lt(whatsappMessages.updatedAt, new Date(now.getTime() - HALFWAY_MS)),
+				sendId ? eq(whatsappMessages.sendId, sendId) : undefined,
+			),
+		)
 		.returning({ id: whatsappMessages.id });
+	return closed.length;
+}
+
+/** She asked for it to go now: the approved send that waits for the morning, or the rest of one that stopped. */
+export async function resumeSend(sendId: string): Promise<Delivery> {
+	const [approved] = await db
+		.select({ id: whatsappSends.id })
+		.from(whatsappSends)
+		.innerJoin(whatsappTemplates, eq(whatsappSends.templateId, whatsappTemplates.id))
+		.where(and(eq(whatsappSends.id, sendId), eq(whatsappTemplates.status, "approved")));
+	if (approved) await startSends([sendId]);
+	await closeHalfway(new Date(), sendId);
+	return deliverSend(sendId);
+}
+
+/** She changed her mind. Phones already written to keep their message. Returns false when nothing was left to stop. */
+export async function stopSend(sendId: string): Promise<boolean> {
+	const [cancelled] = await db
+		.update(whatsappSends)
+		.set({ status: "cancelled" })
+		.where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "waiting_approval")))
+		.returning({ id: whatsappSends.id });
+	if (cancelled) return true;
+	const goingOut = db
+		.select({ id: whatsappSends.id })
+		.from(whatsappSends)
+		.where(and(eq(whatsappSends.id, sendId), eq(whatsappSends.status, "sending")));
+	const stopped = await db
+		.update(whatsappMessages)
+		.set({ status: "failed", error: "You stopped it before it was sent.", updatedAt: new Date() })
+		.where(and(inArray(whatsappMessages.sendId, goingOut), eq(whatsappMessages.status, "queued")))
+		.returning({ id: whatsappMessages.id });
+	if (stopped.length) await finishSend(sendId);
+	return stopped.length > 0;
+}
+
+/**
+ * The morning pass for what a lost webhook, a night or an interrupted run left
+ * behind: phones left halfway, verdicts nobody heard, sends that stopped.
+ */
+export async function sweepSends(now: Date = new Date()): Promise<{ resumed: number; unconfirmed: number; checked: number }> {
+	const unconfirmed = await closeHalfway(now);
 
 	const connection = await loadConnection();
-	if (!connection || connection.brokenAt) return { resumed: 0, unconfirmed: unconfirmed.length, checked: 0 };
+	if (!connection || connection.brokenAt) return { resumed: 0, unconfirmed, checked: 0 };
 
 	const waiting = await db
 		.selectDistinctOn([whatsappTemplates.id], { template: whatsappTemplates })
@@ -287,12 +346,12 @@ export async function sweepSends(now: Date = new Date()): Promise<{ resumed: num
 		const pending = template.status === "pending";
 		if (pending && now.getTime() - template.createdAt.getTime() < VERDICT_MS) continue;
 		if (pending) checked++;
-		await (pending ? checkTemplate(connection, template) : settleTemplate(template)).catch((error) =>
+		await (pending ? checkTemplate(connection, template) : settleTemplate(template, now)).catch((error) =>
 			logServerError("Checking a WhatsApp wording", withoutVisitorData(error)),
 		);
 	}
 
 	const interrupted = await db.select({ id: whatsappSends.id }).from(whatsappSends).where(eq(whatsappSends.status, "sending"));
 	await deliverEach(interrupted.map((send) => send.id));
-	return { resumed: interrupted.length, unconfirmed: unconfirmed.length, checked };
+	return { resumed: interrupted.length, unconfirmed, checked };
 }

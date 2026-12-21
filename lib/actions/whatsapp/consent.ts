@@ -5,12 +5,14 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/require-user";
 import { phoneKey } from "@/lib/domain/requests/phone";
 import { type ConsentState, consentState, type OkHow } from "@/lib/domain/whatsapp/consent";
+import { type MessageStatus } from "@/lib/domain/whatsapp/delivery";
+import { fillText } from "@/lib/domain/whatsapp/text";
 import { logServerError } from "@/lib/errors/server";
 import { type ConsentChange, consentChangeSchema, recordConsent } from "@/lib/whatsapp/consent";
 import { db } from "@/services/database";
-import { clients, whatsappPhones } from "@/services/database/schema";
+import { clients, whatsappMessages, whatsappPhones, whatsappSends } from "@/services/database/schema";
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 
 export type ClientWhatsapp = {
 	state: ConsentState;
@@ -20,7 +22,11 @@ export type ClientWhatsapp = {
 	/** The other clients on this phone: what it agrees to counts for them too. */
 	sharedWith: { id: string; fullName: string }[];
 	phoneUsable: boolean;
+	/** The last messages this phone got, as they were read. */
+	messages: { sendId: string; text: string; status: MessageStatus; createdAt: Date }[];
 };
+
+const LAST_MESSAGES = 5;
 
 /** Where a client's phone stands on WhatsApp messages, and who shares it. */
 export async function getClientWhatsappAction(
@@ -36,9 +42,25 @@ export async function getClientWhatsappAction(
 		const client = everyone.find((one) => one.id === clientId);
 		if (!client) return { error: "This client isn't there any more" };
 		const key = phoneKey(client.phone);
-		if (!key) return { data: { state: "not_asked", okAt: null, okHow: null, stopAt: null, sharedWith: [], phoneUsable: false } };
+		if (!key) return { data: { state: "not_asked", okAt: null, okHow: null, stopAt: null, sharedWith: [], phoneUsable: false, messages: [] } };
 
-		const [row] = await db.select().from(whatsappPhones).where(eq(whatsappPhones.phoneKey, key));
+		const [[row], messages] = await Promise.all([
+			db.select().from(whatsappPhones).where(eq(whatsappPhones.phoneKey, key)),
+			db
+				.select({
+					sendId: whatsappSends.id,
+					text: whatsappSends.text,
+					fields: whatsappMessages.fields,
+					status: whatsappMessages.status,
+					createdAt: whatsappSends.createdAt,
+				})
+				.from(whatsappMessages)
+				.innerJoin(whatsappSends, eq(whatsappMessages.sendId, whatsappSends.id))
+				// Still queued means it hasn't gone to this phone, and may never.
+				.where(and(eq(whatsappMessages.phoneKey, key), ne(whatsappMessages.status, "queued")))
+				.orderBy(desc(whatsappSends.createdAt))
+				.limit(LAST_MESSAGES),
+		]);
 		return {
 			data: {
 				state: consentState(row),
@@ -49,6 +71,7 @@ export async function getClientWhatsappAction(
 					.filter((one) => one.id !== clientId && phoneKey(one.phone) === key)
 					.map(({ id, fullName }) => ({ id, fullName })),
 				phoneUsable: true,
+				messages: messages.map(({ fields, text, ...message }) => ({ ...message, text: fillText(text, fields) })),
 			},
 		};
 	} catch (error) {
