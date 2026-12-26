@@ -6,14 +6,16 @@ import { MAX_PARTY } from "@/lib/domain/events/rules";
 
 import { phoneKey } from "./phone";
 
-export type RequestKind = "card" | "class" | "event" | "other";
+export type RequestKind = "card" | "class" | "event" | "quote" | "other";
 export type SiteLang = "fr" | "en";
 
 export type Submission = {
 	name: string;
 	phone: string;
+	/** Optional: only the companies page asks for it. A malformed one is dropped. */
+	email: string | null;
 	kind: RequestKind;
-	/** The website's id for the choice: a card ("start-to-align") or a class time ("8h30"). */
+	/** The website's id for the choice: a card ("start-to-align"), a class time ("8h30"), an event's slug, or who asks for a quote ("hotel"). */
 	choiceKey: string | null;
 	/** The choice as the visitor read it ("Start To Align (1 500 Dh)"). */
 	choiceLabel: string;
@@ -42,7 +44,24 @@ export const RATE_LIMIT = { max: 5, windowMinutes: 10 } as const;
 
 const clip = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-/** "plan:start-to-align" is a card, "slot:8h30" a class time, "event:<slug>" an outdoor event; anything else is open. */
+/**
+ * A plain address: letters, digits and . _ + ' - before the @, a dotted domain, at most 254 characters
+ * (RFC 5321). The website's form checks the same. Nothing that a mailto link or a mail header reads as
+ * syntax (? & = % , ; < > quotes, spaces) gets through, so it can't add recipients where it is used.
+ */
+export function isEmail(value: string): boolean {
+	return value.length <= 254 && /^[A-Za-z0-9._+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(value);
+}
+
+function readEmail(value: unknown): string | null {
+	const email = typeof value === "string" ? value.trim() : "";
+	return isEmail(email) ? email : null;
+}
+
+/**
+ * "plan:start-to-align" is a card, "slot:8h30" a class time, "event:<slug>" an outdoor event,
+ * "quote:hotel" a quote request (company, hotel, association, other); anything else is open.
+ */
 function readChoice(value: unknown): { kind: RequestKind; choiceKey: string | null } {
 	const raw = clip(value, 160);
 	const [prefix, ...rest] = raw.split(":");
@@ -50,6 +69,7 @@ function readChoice(value: unknown): { kind: RequestKind; choiceKey: string | nu
 	if (key && prefix === "plan") return { kind: "card", choiceKey: key };
 	if (key && prefix === "slot") return { kind: "class", choiceKey: key };
 	if (key && prefix === "event") return { kind: "event", choiceKey: key };
+	if (key && prefix === "quote") return { kind: "quote", choiceKey: key };
 	return { kind: "other", choiceKey: null };
 }
 
@@ -84,6 +104,7 @@ export function parseSubmission(body: unknown): SubmissionResult {
 		submission: {
 			name,
 			phone,
+			email: readEmail(data.email),
 			...choice,
 			choiceLabel: clip(data.choice, 160) || "—",
 			message: message || null,

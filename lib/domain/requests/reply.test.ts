@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { contactOf, whatsappReply } from "./reply";
+import { contactOf, emailSubject, whatsappReply } from "./reply";
 
 describe("whatsappReply", () => {
 	it("greets by first name in French with the choice", () => {
@@ -19,6 +19,23 @@ describe("whatsappReply", () => {
 		expect(whatsappReply({ name: "Salma", lang: "fr", kind: "other", choiceLabel: "—" })).toBe(
 			"Bonjour Salma, c'est Ouarda de jnaninyoga. Merci pour votre demande.",
 		);
+	});
+});
+
+describe("quote requests", () => {
+	it("thanks them for a quote request, in their language", () => {
+		expect(whatsappReply({ name: "Samira Alaoui", lang: "fr", kind: "quote", choiceLabel: "Devis · Riad Jnane" })).toBe(
+			"Bonjour Samira, c'est Ouarda de jnaninyoga. Merci pour votre demande de devis.",
+		);
+		expect(whatsappReply({ name: "Anna", lang: "en", kind: "quote", choiceLabel: "Devis · Atlas Co" })).toBe(
+			"Hello Anna, this is Ouarda from jnaninyoga. Thank you for your quote request.",
+		);
+	});
+
+	it("gives an email answer its subject", () => {
+		expect(emailSubject({ lang: "fr", kind: "quote" })).toBe("Votre demande de devis · jnaninyoga");
+		expect(emailSubject({ lang: "en", kind: "quote" })).toBe("Your quote request · jnaninyoga");
+		expect(emailSubject({ lang: "fr", kind: "card" })).toBe("Votre demande · jnaninyoga");
 	});
 });
 

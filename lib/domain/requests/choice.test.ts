@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { messageExcerpt, splitChoice } from "./choice";
+import { messageExcerpt, quoteOrganisation, splitChoice } from "./choice";
 
 describe("splitChoice", () => {
 	it("separates a card's name from its price, as the French site writes it", () => {
@@ -44,5 +44,16 @@ describe("messageExcerpt", () => {
 	it("has nothing for no message", () => {
 		expect(messageExcerpt(null)).toBe("");
 		expect(messageExcerpt("   ")).toBe("");
+	});
+});
+
+describe("quoteOrganisation", () => {
+	it("keeps the organisation of a quote's label", () => {
+		expect(quoteOrganisation("Devis · Riad Jnane")).toBe("Riad Jnane");
+	});
+
+	it("keeps a label that doesn't start with Devis whole", () => {
+		expect(quoteOrganisation("Riad Jnane")).toBe("Riad Jnane");
+		expect(quoteOrganisation("Devis · ")).toBe("Devis · ");
 	});
 });

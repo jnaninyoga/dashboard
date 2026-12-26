@@ -97,6 +97,7 @@ export async function POST(request: Request) {
 			arrivedWhenFull: event?.arrivedWhenFull ?? false,
 			name: submission.name,
 			phone: submission.phone,
+			email: submission.email,
 			message: submission.message,
 			lang: submission.lang,
 			clientId: await matchClientId(submission.phone),

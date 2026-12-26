@@ -21,6 +21,7 @@ describe("parseSubmission", () => {
 			submission: {
 				name: "Salma B.",
 				phone: "06 61 28 64 64",
+				email: null,
 				kind: "card",
 				choiceKey: "start-to-align",
 				choiceLabel: "Start To Align (1 500 Dh)",
@@ -49,6 +50,39 @@ describe("parseSubmission", () => {
 		expect(parseSubmission({ ...good, choiceKey: "event:a", partySize: "abc" })).toMatchObject({ submission: { partySize: 1 } });
 		expect(parseSubmission({ ...good, choiceKey: "event:a", partySize: 40 })).toMatchObject({ submission: { partySize: 10 } });
 		expect(parseSubmission({ ...good, partySize: 4 })).toMatchObject({ submission: { kind: "card", partySize: 1 } });
+	});
+
+	it("reads a quote request with who it is for", () => {
+		expect(parseSubmission({ ...good, choiceKey: "quote:hotel", choice: "Devis · Riad Jnane" })).toMatchObject({
+			submission: { kind: "quote", choiceKey: "hotel", choiceLabel: "Devis · Riad Jnane", partySize: 1 },
+		});
+	});
+
+	it("keeps a well-formed email, trimmed", () => {
+		expect(parseSubmission({ ...good, email: "  rh@riad-jnane.ma " })).toMatchObject({ submission: { email: "rh@riad-jnane.ma" } });
+		expect(parseSubmission({ ...good, email: "o'brien+devis@mail.riad-jnane.co.ma" })).toMatchObject({
+			submission: { email: "o'brien+devis@mail.riad-jnane.co.ma" },
+		});
+	});
+
+	it("drops an email that is malformed, too long or not text", () => {
+		for (const email of ["rh@riad", "rh riad@jnane.ma", "@jnane.ma", "rh@jnane.m", `${"a".repeat(250)}@jnane.ma`, 42, ""]) {
+			expect(parseSubmission({ ...good, email })).toMatchObject({ outcome: "ok", submission: { email: null } });
+		}
+	});
+
+	it("drops an email that would add recipients or headers where it is used", () => {
+		for (const email of [
+			"rh@jnane.ma?cc=x%40evil.com",
+			"rh@jnane.ma&bcc=x",
+			"rh@jnane.ma,x%40evil.com",
+			"rh@jnane.ma;x",
+			'"rh"@jnane.ma',
+			"<rh@jnane.ma>",
+			"rh@jnane.ma\r\nBcc:x",
+		]) {
+			expect(parseSubmission({ ...good, email })).toMatchObject({ outcome: "ok", submission: { email: null } });
+		}
 	});
 
 	it("reads no choice as other", () => {
