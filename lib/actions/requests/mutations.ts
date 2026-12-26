@@ -61,7 +61,7 @@ export async function setRequestStatusAction(id: string, status: RequestStatus):
 }
 
 /**
- * Erases the person's details at their request: their name, phone and
+ * Erases the person's details at their request: their name, phone, email and
  * message go for good; the request stays, so counts and history add up.
  */
 export async function eraseRequestAction(id: string): Promise<Result> {
@@ -69,7 +69,7 @@ export async function eraseRequestAction(id: string): Promise<Result> {
 	try {
 		const erased = await db
 			.update(bookingRequests)
-			.set({ name: "", phone: "", message: null, ipHash: null, clientId: null, erasedAt: new Date() })
+			.set({ name: "", phone: "", email: null, message: null, ipHash: null, clientId: null, erasedAt: new Date() })
 			.where(eq(bookingRequests.id, id))
 			.returning({ id: bookingRequests.id });
 		if (!erased.length) return { error: "This request no longer exists." };

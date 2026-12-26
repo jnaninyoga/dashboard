@@ -2,7 +2,7 @@
 // server component can't call a function exported from a "use client" file).
 
 import { toE164 } from "@/lib/domain/requests/phone";
-import { contactOf, whatsappReply } from "@/lib/domain/requests/reply";
+import { contactOf, emailSubject, whatsappReply } from "@/lib/domain/requests/reply";
 import { whatsappHref } from "@/lib/utils/contact";
 import { type BookingRequest } from "@/services/database/schema";
 
@@ -18,4 +18,16 @@ export function replyHref(
 	const contact = contactOf(request);
 	if (!contact) return null;
 	return `${whatsappHref(toE164(contact.phone) ?? contact.phone)}?text=${encodeURIComponent(whatsappReply(request))}`;
+}
+
+/**
+ * An email to the visitor, subject and first line already written in their language
+ * (the same opening as on WhatsApp); null without an address or once their details are erased.
+ */
+export function emailHref(
+	request: Pick<BookingRequest, "name" | "email" | "erasedAt" | "lang" | "kind" | "choiceLabel">,
+): string | null {
+	if (request.erasedAt || !request.email) return null;
+	const body = `${whatsappReply(request)}\n\n`;
+	return `mailto:${request.email}?subject=${encodeURIComponent(emailSubject(request))}&body=${encodeURIComponent(body)}`;
 }

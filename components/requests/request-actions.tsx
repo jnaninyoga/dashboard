@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useConfirm } from "@/components/feedback/confirm";
-import { replyHref } from "@/components/requests/labels";
+import { emailHref, replyHref } from "@/components/requests/labels";
 import { RowActionsTrigger } from "@/components/row-actions-trigger";
 import {
 	DropdownMenu,
@@ -21,7 +21,7 @@ import { contactOf } from "@/lib/domain/requests/reply";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { cn } from "@/lib/utils/ui";
 
-import { ArrowRotateLeft, Call, CloseCircle, Eraser, TickCircle, UserAdd, Whatsapp } from "iconsax-reactjs";
+import { ArrowRotateLeft, Call, CloseCircle, Eraser, Sms, TickCircle, UserAdd, Whatsapp } from "iconsax-reactjs";
 
 type Status = RequestView["status"];
 
@@ -47,7 +47,7 @@ function useRequestActions(request: RequestView) {
 	const erase = async () => {
 		const ok = await confirm({
 			title: `Erase ${request.name || "these"} details?`,
-			description: "Their name, phone and message are removed for good. The booking stays in your counts.",
+			description: `Their name, phone${request.email ? ", email" : ""} and message are removed for good. The booking stays in your counts.`,
 			confirmLabel: "Erase",
 			destructive: true,
 		});
@@ -113,10 +113,11 @@ export function RequestReplyActions({ request, className }: { request: RequestVi
 	);
 }
 
-/** The ⋮ menu: call, the other statuses, add as client, and erase the person's details. */
+/** The ⋮ menu: call or email, the other statuses, add as client, and erase the person's details. */
 export function RequestMenu({ request }: { request: RequestView }) {
 	const { pending, setStatus, erase } = useRequestActions(request);
 	const contact = contactOf(request);
+	const email = emailHref(request);
 	const label = request.name || "this booking";
 
 	return (
@@ -130,6 +131,14 @@ export function RequestMenu({ request }: { request: RequestView }) {
 						<a href={`tel:${toE164(contact.phone) ?? contact.phone}`}>
 							<Call size={18} />
 							Call {contact.name.split(" ")[0]}
+						</a>
+					</DropdownMenuItem>
+				) : null}
+				{email ? (
+					<DropdownMenuItem asChild>
+						<a href={email}>
+							<Sms size={18} />
+							Email {request.name.split(" ")[0]}
 						</a>
 					</DropdownMenuItem>
 				) : null}
