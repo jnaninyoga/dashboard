@@ -5,8 +5,10 @@ import { requestEmail, requestPushPayload } from "./notice";
 const request = {
 	id: "abc",
 	ref: "WEB-1A2B3C4D",
+	kind: "card" as const,
 	name: "<b>Salma</b>",
 	phone: "06 61 28 64 64",
+	email: null,
 	choiceLabel: "Start To Align (1 500 Dh)",
 	message: "first time & a bit stiff",
 	lang: "fr" as const,
@@ -27,6 +29,20 @@ describe("requestEmail", () => {
 		expect(html).toContain("https://wa.me/212661286464");
 		expect(text).toContain("WEB-1A2B3C4D");
 		expect(text).toContain("https://dash.jnaninyoga.com/bookings/abc");
+	});
+
+	it("names a quote request in its subject and shows the visitor's email", () => {
+		const quote = { ...request, kind: "quote" as const, name: "Samira", email: "rh@riad-jnane.ma", choiceLabel: "Devis · Riad Jnane" };
+		const { subject, text, html } = requestEmail(quote, "https://dash.jnaninyoga.com");
+		expect(subject).toBe("Website: Demande de devis de Samira");
+		expect(text).toContain("E-mail : rh@riad-jnane.ma");
+		expect(html).toContain("rh@riad-jnane.ma");
+	});
+
+	it("has no email line when the visitor gave none", () => {
+		const { text, html } = requestEmail(request, "https://dash.jnaninyoga.com");
+		expect(text).not.toContain("E-mail");
+		expect(html).not.toContain("E-mail");
 	});
 
 	it("leaves the message out when there is none", () => {

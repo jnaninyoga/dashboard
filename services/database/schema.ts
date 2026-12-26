@@ -98,12 +98,14 @@ export const paymentMethodEnum = pgEnum("payment_method", [
 ]);
 
 // What a visitor asked for on the website: a card, one of the class times,
-// or "not sure yet, let's talk".
+// "not sure yet, let's talk", an outdoor event, or a quote for a company,
+// hotel or association (the website's companies page).
 export const bookingRequestKindEnum = pgEnum("booking_request_kind", [
 	"card",
 	"class",
 	"other",
 	"event",
+	"quote",
 ]);
 
 // Where a reservation came from: the website's form, or one she adds by hand.
@@ -333,7 +335,7 @@ export type NewAttendanceLedger = typeof attendanceLedger.$inferInsert;
 /**
  * A booking sent from the website. Saved before she is told about it, so a
  * failed email or notification never loses one. Never deleted: when someone
- * asks for their data to go, their name, phone and message are blanked
+ * asks for their data to go, their name, phone, email and message are blanked
  * (`erasedAt`) and the request stays in her counts.
  */
 export const bookingRequests = pgTable(
@@ -350,6 +352,8 @@ export const bookingRequests = pgTable(
 		choiceLabel: text("choice_label").notNull(),
 		name: text("name").notNull(),
 		phone: text("phone").notNull(),
+		// Optional; the companies page asks for it. Her email notification replies to it.
+		email: text("email"),
 		message: text("message"),
 		lang: siteLangEnum("lang").notNull().default("fr"),
 		status: bookingRequestStatusEnum("status").notNull().default("new"),

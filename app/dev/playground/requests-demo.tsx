@@ -11,8 +11,8 @@ import { type RequestView } from "@/lib/actions/requests/queries";
 
 import { DirectInbox } from "iconsax-reactjs";
 
-// Three website bookings: a client with a card, someone new, and one whose
-// details were erased.
+// Four website bookings: a client with a card, someone new, one whose
+// details were erased, and a quote request from the companies page.
 const now = Date.now();
 const base = {
 	ref: "WEB-1A2B3C4D",
@@ -69,6 +69,23 @@ const requests = [
 		received: "Wed 11 Nov 10:15",
 		client: null,
 	},
+	{
+		...base,
+		id: "00000000-0000-4000-8000-000000000004",
+		ref: "WEB-5E6F7A8B",
+		kind: "quote",
+		choiceKey: "hotel",
+		name: "Samira Alaoui",
+		phone: "+212 6 12 34 56 78",
+		email: "samira@example.com",
+		choiceLabel: "Devis · Riad Jnane",
+		message:
+			"Demande de devis\nÉtablissement : Riad Jnane (Un hôtel ou un riad)\nPersonnes : 10 à 20\nFormat : Un atelier\nLieu : Sur la terrasse\nE-mail : samira@example.com\n\nUn atelier pour nos clientes, un samedi matin.",
+		status: "new",
+		createdAt: new Date(now - 40 * 60 * 1000),
+		received: "Today 9:13",
+		client: null,
+	},
 ] as unknown as RequestView[];
 
 export function RequestsDemo() {
@@ -78,6 +95,7 @@ export function RequestsDemo() {
 			<div data-testid="booking-panel" className="grid min-w-0 gap-3">
 				<BookingChoicePanel request={requests[0]} />
 				<BookingChoicePanel request={requests[1]} />
+				<BookingChoicePanel request={requests[3]} />
 			</div>
 			<div data-testid="home-new-requests" className="min-w-0">
 				<NewRequests requests={requests.slice(0, 2)} count={2} />

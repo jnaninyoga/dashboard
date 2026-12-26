@@ -9,6 +9,11 @@ export function splitChoice(label: string): { title: string; amount: number | nu
 	return Number.isFinite(amount) && amount > 0 ? { title: match[1], amount } : { title: label, amount: null };
 }
 
+/** A quote request reads "Devis · Hôtel Atlas"; beside its kind ("Quote"), the organisation is enough. */
+export function quoteOrganisation(label: string): string {
+	return label.replace(/^devis\s*·\s*/i, "").trim() || label;
+}
+
 const EXCERPT = 80;
 
 /** The start of a message on one line, for a card or a notification. */

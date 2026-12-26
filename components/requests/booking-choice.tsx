@@ -1,9 +1,9 @@
 import { Money } from "@/components/money";
-import { splitChoice } from "@/lib/domain/requests/choice";
+import { quoteOrganisation, splitChoice } from "@/lib/domain/requests/choice";
 import { cn } from "@/lib/utils/ui";
 import { type BookingRequest } from "@/services/database/schema";
 
-import { Card, Clock, type Icon, MessageQuestion, Tree } from "iconsax-reactjs";
+import { Briefcase, Card, Clock, type Icon, MessageQuestion, Tree } from "iconsax-reactjs";
 
 type Choice = Pick<BookingRequest, "kind" | "choiceLabel">;
 
@@ -12,14 +12,19 @@ const KINDS: Record<BookingRequest["kind"], { label: string; icon: Icon }> = {
 	class: { label: "Class time", icon: Clock },
 	other: { label: "Not sure yet", icon: MessageQuestion },
 	event: { label: "Outdoor event", icon: Tree },
+	quote: { label: "Quote", icon: Briefcase },
 };
+
+/** The name to show and its price: a card's or a class's from its label, a quote's organisation without a price. */
+const readChoice = (request: Choice) =>
+	request.kind === "quote" ? { title: quoteOrganisation(request.choiceLabel), amount: null } : splitChoice(request.choiceLabel);
 
 /**
  * What the visitor would like, set apart: the kind with its icon, the card
  * or class by name, and the price as a price. The panel on a booking's page.
  */
 export function BookingChoicePanel({ request, className }: { request: Choice; className?: string }) {
-	const { title, amount } = splitChoice(request.choiceLabel);
+	const { title, amount } = readChoice(request);
 	const kind = KINDS[request.kind];
 	return (
 		<div
@@ -52,7 +57,7 @@ export function BookingChoicePanel({ request, className }: { request: Choice; cl
 
 /** The same, on one line for a card or a row: the kind's icon, the name, and the price in a pill. */
 export function BookingChoiceLine({ request, className }: { request: Choice; className?: string }) {
-	const { title, amount } = splitChoice(request.choiceLabel);
+	const { title, amount } = readChoice(request);
 	const kind = KINDS[request.kind];
 	return (
 		// The price moves under the name rather than squeezing it.

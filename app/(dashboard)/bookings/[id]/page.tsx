@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { DocumentSection } from "@/components/b2b/documents/document-section";
 import { BookingChoicePanel } from "@/components/requests/booking-choice";
-import { requestTitle } from "@/components/requests/labels";
+import { emailHref, requestTitle } from "@/components/requests/labels";
 import { RequestMenu, RequestReplyActions } from "@/components/requests/request-actions";
 import { RequestStatus } from "@/components/requests/request-status";
 import { getRequest, type RequestClient } from "@/lib/actions/requests/queries";
@@ -24,6 +24,7 @@ import {
 	MessageText,
 	People,
 	Profile,
+	Sms,
 	TickCircle,
 } from "iconsax-reactjs";
 
@@ -65,6 +66,7 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 	if (!request) notFound();
 
 	const card = request.client ? creditsText(request.client) : null;
+	const email = emailHref(request);
 	const status = STATUS_FACT[request.status];
 
 	return (
@@ -119,6 +121,13 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 							</a>
 						)}
 					</Fact>
+					{email ? (
+						<Fact icon={Sms} label="Email">
+							<a href={email} className="font-medium break-all hover:text-primary">
+								{request.email}
+							</a>
+						</Fact>
+					) : null}
 					{request.kind === "event" ? (
 						<Fact icon={People} label="People">
 							{request.partySize}
