@@ -37,10 +37,11 @@ This is the command center for one person: Ouarda, who runs the JnaninYoga studi
 
 | Path | What |
 | --- | --- |
-| `app/(dashboard)/` | Signed-in pages: home, bookings, schedule, check-in, clients, b2b, price-list, settings |
-| `app/api/public/v1/` | The only signed-out API: what the website (jnaninyoga.com) calls (see Public API) |
+| `app/(dashboard)/` | Signed-in pages: home, bookings, schedule, check-in, clients, messages, b2b, price-list, settings |
+| `app/api/public/v1/` | What the website (jnaninyoga.com) calls, signed out (see Public API) |
+| `app/api/whatsapp/webhook/` | What Meta calls (see Public API) |
 | `app/dev/playground/` | Dev-only page rendering the primitives and real forms without sign-in |
-| `lib/domain/` | Business rules as pure, unit-tested functions (billing, clients, price-list, schedule) |
+| `lib/domain/` | Business rules as pure, unit-tested functions (billing, clients, price-list, schedule, whatsapp) |
 | `lib/actions/` | Server actions: load, check, write; they call into `lib/domain/` |
 | `lib/validators/` | Zod schemas shared by forms and actions |
 | `lib/utils/time.ts`, `currency.ts` | Studio time and money; use these, never ad-hoc formatting |
@@ -73,6 +74,17 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 
 **Participants' words.** After an outdoor session, what participants wrote about it (a few lines, a poem, a photo of a page of their notebook) goes on its page, section "Participants' words" (`participant_words`, rules in `lib/domain/events/words.ts`, actions in `lib/actions/participant-words.ts`), and the website shows it on the event's page in the order she added them. Each keeps its text as written, line breaks included, in French, English or Arabic; a poem's lines stay whole on the site, so each is at most 60 characters. A translation into each website language it isn't written in is optional (Google Translate is a tap away); without one, that page shows the words alone. The credit is a name or initials only with the writer's agreement; empty, the site says "a participant". Its optional photo is resized in her browser like the session's. Every change rebuilds the site when it shows the session, once even when a photo follows the words.
 
+**WhatsApp messages** (Messages, `/messages`; design in `docs/specs/whatsapp-messages.md`). She writes one text and it goes to a list of clients, each in their own chat, through Meta's Cloud API. It only sends: her conversations stay in her WhatsApp Business app, and the dashboard stores none of them.
+
+- A phone agrees, not a client (`whatsapp_phones`, by `phoneKey`): a mother and her children on one number share one agreement, one Stop and one message, filled in for the oldest who has every field the text uses. Nothing goes to a phone that hasn't agreed or asked to stop, and that's checked again just before each message. A client form saved with the switch untouched never re-dates an agreement (`agreementToSave`), a new number starts unasked, and only the profile's **They agreed again** undoes a Stop (`recordConsent`'s `overStop`).
+- Fields are stored as `{{first_name}}`, but she only ever sees chips (`FieldEditor`). A client with no value for a field is left out, with the reason; no message goes out with a hole in it.
+- Meta reviews every new text (minutes to a day) as a template. The same text, language and buttons on the same account reuse the approved one (`templateFingerprint`). A send waits for the verdict and goes out by itself, except between 21:00 and 9:00 studio time, when it waits for the morning, and never later than the day after she wrote it: then it waits for her (`whenUnasked`, for approved and paused sends alike). She's notified when a send pauses or waits.
+- An attachment (one photo, video or PDF, 16 MB at most) goes up in 2 MB parts through `/api/whatsapp/files/[id]`, is judged on its bytes (`inspectFile`), and is uploaded once to Meta for everyone. Videos aren't converted: MOV and HEVC are refused with a way out. Bytes are deleted after 30 days, as Meta does, and never take more than 150 MB of the database (`KEPT_BYTES`).
+- **The sending lock:** outside the production deploy (`VERCEL_ENV` and `NODE_ENV`), only the phones in `WHATSAPP_TEST_RECIPIENTS` get anything (`maySendTo`); the others stay in line and the send pauses. Never loosen it to test.
+- Each phone is claimed in the database before Meta is called, so a send that resumes never writes to anyone twice (`deliverSend`). One left halfway counts as "not confirmed" and is never retried. Routes and pages that send set `maxDuration`.
+- Tokens are sealed with `META_TOKEN_KEY` and never leave the server. Never log a phone or a token: pass errors through `withoutVisitorData`.
+- The daily cron `/api/cron/whatsapp` (9:00 UTC) picks up what a night, a lost webhook or an interrupted run left behind, and deletes old attachments.
+
 **Money.** Currency is MAD (the ISO code, not "DH"). Show prices only through `<Money>` (`components/money.tsx`) or `formatMoney`. Parse typed amounts with `parseAmountInput`: Ouarda types French decimals, and `500,50` once became `50050`. PDFs stay in French.
 
 **Time.** Studio time is `Africa/Casablanca`, handled through `lib/utils/time.ts`. Never hard-code the offset: Morocco moved from UTC+1 to UTC+0 on 2026-09-20, and older Node builds (for example 24.12) still carry the old rule. Tests must use dates that every version of the time-zone data agrees on, such as June 2026 (UTC+1) or Ramadan (UTC+0).
@@ -92,7 +104,7 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 
 ## Public API
 
-`app/api/public/v1/` is the dashboard's only signed-out surface, called by the website (repo `jnaninyoga/jnaninyoga`, a static site on Cloudflare Pages). The spec is [docs/specs/website-from-the-command-center.md](docs/specs/website-from-the-command-center.md).
+`app/api/public/v1/` is what the website calls signed out (repo `jnaninyoga/jnaninyoga`, a static site on Cloudflare Pages). The spec is [docs/specs/website-from-the-command-center.md](docs/specs/website-from-the-command-center.md). The only other signed-out address is Meta's webhook, at the end of this list.
 
 - `proxy.ts` lets `/api/public/` through; the route guards itself. `POST /requests` checks, in order: the `WEBSITE_ORIGINS` allowlist (CORS), the honeypot and fill time, the form's fields, that `TURNSTILE_SECRET` is set, a rate limit per hashed IP, Turnstile (action `booking`, the website's hostnames), then whether it is an identical resend (same phone, name, choice and message within 10 minutes). Bots and resends are told it worked; only then is it saved.
 - Its helpers live in plain modules (`lib/requests/`, `lib/website/`, `lib/notifications/`), never in `"use server"` files: every export of a `"use server"` file is an endpoint anyone can call.
@@ -101,6 +113,7 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 - `GET /site` is what the website builds from (`lib/website/site-data.ts`): Studio hours (open days grouped by the same periods) with their words, the cards on the site, published events with their participants' words (never a photo's bytes). Nothing private goes in it. `GET /api/cron/rebuild-website` needs `Authorization: Bearer $CRON_SECRET`; the proxy lets `/api/cron/` through for it.
 - Phone subscriptions only accept the browsers' push services (`isPushServiceEndpoint`), because the server posts to them.
 - Locally the website's dev server takes port 3000, so the dashboard runs on 3001 (`pnpm dev` and `pnpm start` use it); set `WEBSITE_ORIGINS=http://localhost:3000` and Cloudflare's always-pass test secret `1x0000000000000000000000000000000AA` (accepted only outside production) in `.env.local`.
+- `/api/whatsapp/webhook` is where Meta reports deliveries, verdicts on texts, Stop and disconnections. Every POST must carry a valid `X-Hub-Signature-256` (`META_APP_SECRET`), and the event is saved before it's answered; a failure answers 500 so Meta sends it again. Events come twice and out of order, so every handler must bear both (`advanceStatus`).
 
 ## Dependencies
 
@@ -120,7 +133,7 @@ Each rule lives in `lib/domain/`, and the matching action enforces it on the ser
 - The app reaches Supabase through its **Transaction pooler (port 6543)**, never the Session pooler (5432). Session mode allows 15 clients, and a suspended Vercel function keeps its connections open, so a few page loads used them all; every page then failed its session check ("Something drifted away", code 3914836991, Nov 2026). A production build refuses a Session pooler URL (`services/database/pooler.ts`). `.env` stays on 5432 for `pg_dump` and migrations. Vercel's `DATABASE_URL` is Sensitive (it can't be read back); change it with `vercel env update`.
 - When the error screen shows **3914836991**, it is Better Auth's "Failed to get session": the session lookup threw, nearly always because the database refused or dropped the connection. Vercel's Hobby plan keeps runtime logs for one hour, so read them (`npx vercel logs --scope vvhybe --project jnaninyoga-dashboard --since 1h`) soon after it happens; the cause is in Better Auth's `INTERNAL_SERVER_ERROR` line.
 - Work against the local container instead: `jnanin-pg-dev` (postgres:16, port 54329, user `postgres`, password `dev`, database `jnanin`). `.env.local` points `DATABASE_URL` at it and takes precedence over `.env` for `next dev`, `next start` and `pnpm build`. `pnpm db:migrate` only reads `.env`, so it goes to production unless the shell sets `DATABASE_URL`. To migrate the container, run `DATABASE_URL=postgres://postgres:dev@localhost:54329/jnanin pnpm db:migrate`. The container doesn't restart on its own; if the app suddenly blames Google, check that it's still running.
-- To run a server action outside Next, use a tsconfig that extends the repo's one. Map `@/*` to the repo and `next/cache` to a stub with no-op `revalidatePath`/`revalidateTag`, then run `npx tsx --tsconfig <it> script.ts` on a CommonJS `.ts` file with an `async function main()`. Warm the connection pool before testing concurrency; otherwise postgres.js pipelines everything on one connection and races never show up.
+- `pnpm test:db` runs real server actions against a throwaway local database (`tests/db/`, `vitest.db.config.mts`): it creates and migrates `jnanin_test` in the container, or uses `TEST_DATABASE_URL`, and refuses anything that isn't local and named `…_test`. Next, sign-in, Google and push are replaced by `tests/db/stubs/`; Meta by a fake `fetch` in each test. What must never happen with WhatsApp (someone written to twice, a lost Stop) is proven there, so change the engine with it. Warm the connection pool before testing concurrency; otherwise postgres.js pipelines everything on one connection and races never show up.
 
 ## Signing in
 
@@ -128,7 +141,7 @@ Who may sign in is the list of Google emails in `AUTH_ALLOWED_EMAILS` (`lib/auth
 
 ## Verifying a change
 
-- CI runs `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm db:check` and `pnpm build`. Run them before calling work done.
+- CI runs `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:db`, `pnpm db:check` and `pnpm build`. Run them before calling work done.
 - The dev machine runs out of memory when the dev server, `tsc`, a full lint and a headless browser run together. Run heavy tools one at a time, and stop the dev server before `pnpm build`.
 - Check UI changes in a real browser at phone and desktop widths. Before reporting, rate the result honestly against professional standards (hierarchy, alignment, density, motion, accessibility, fit to her day) and iterate until it's a 9 or 10. Compare against patterns users already know, not against your previous version.
 - In dev only, the sidebar shows a Radix id hydration warning after file edits. Ignore it unless it also appears in a production build.

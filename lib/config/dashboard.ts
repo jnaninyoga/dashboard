@@ -8,12 +8,14 @@ import {
 	Home2,
 	type Icon,
 	MenuBoard,
+	Message,
 	Notification,
 	People,
 	ReceiptText,
 	Shop,
 	TickCircle,
 	Timer1,
+	Whatsapp,
 } from "iconsax-reactjs";
 
 export type NavItem = {
@@ -46,6 +48,8 @@ export const dashboardConfig = {
 			items: [
 				{ title: "Schedule", url: "/schedule", icon: Calendar },
 				{ title: "Clients", url: "/clients", icon: People },
+				// WhatsApp to a list of clients.
+				{ title: "Messages", url: "/messages", icon: Message },
 			],
 		},
 		{
@@ -68,6 +72,7 @@ export const dashboardConfig = {
 		{ title: "Studio profile", url: "/settings/company", icon: Shop },
 		{ title: "Studio hours", url: "/settings/schedule", icon: Timer1 },
 		{ title: "Notifications", url: "/settings/notifications", icon: Notification },
+		{ title: "WhatsApp", url: "/settings/whatsapp", icon: Whatsapp },
 	] satisfies NavItem[],
 };
 

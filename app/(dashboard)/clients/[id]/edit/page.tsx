@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ClientForm } from "@/components/clients/form";
 import { getClientByIdAction } from "@/lib/actions/clients/queries";
 import { getDiscounts } from "@/lib/actions/settings";
+import { getClientWhatsappAction } from "@/lib/actions/whatsapp/consent";
 import { Gender, HealthCategory, HealthSeverity, ReferralSource } from "@/lib/types";
 
 // Next.js 15+ params are promises
@@ -12,9 +13,10 @@ export default async function EditClientPage(props: { params: Params }) {
 	const params = await props.params;
 	const { id } = params;
 
-    const [clientResult, discounts] = await Promise.all([
+    const [clientResult, discounts, { data: whatsapp }] = await Promise.all([
         getClientByIdAction(id),
-        getDiscounts()
+        getDiscounts(),
+        getClientWhatsappAction(id),
     ]);
     
     const { client, error } = clientResult;
@@ -62,7 +64,16 @@ export default async function EditClientPage(props: { params: Params }) {
 		})),
 		// Map active product for display
 		activeProductId: client.activeProductId || undefined,
+		whatsappOk: whatsapp?.state === "agreed",
+		whatsappOkHow: whatsapp?.okHow ?? undefined,
 	};
 
-	return <ClientForm mode="edit" initialData={initialData} discounts={discounts} />;
+	return (
+		<ClientForm
+			mode="edit"
+			initialData={initialData}
+			discounts={discounts}
+			whatsappStoppedAt={whatsapp?.state === "stopped" ? whatsapp.stopAt : null}
+		/>
+	);
 }

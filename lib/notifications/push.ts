@@ -1,5 +1,6 @@
-// The notification on Ouarda's phone (and any browser she turned it on in)
-// when a booking arrives, through the dashboard installed as an app.
+// The notification on Ouarda's phone (and any browser she turned it on in),
+// through the dashboard installed as an app: a booking arrived, a WhatsApp
+// message went out.
 
 import { requestPushPayload } from "@/lib/domain/requests/notice";
 import { isPushServiceEndpoint } from "@/lib/utils/push";
@@ -14,7 +15,11 @@ const DEFAULT_SUBJECT = "mailto:contact@jnaninyoga.com";
 /** A subscription the push service no longer knows: the app was removed, or permission withdrawn. */
 const isGone = (error: unknown) => error instanceof WebPushError && (error.statusCode === 404 || error.statusCode === 410);
 
-export async function sendRequestPush(request: BookingRequest): Promise<void> {
+/** A booking arrived. */
+export const sendRequestPush = (request: BookingRequest) => sendPush(requestPushPayload(request));
+
+/** Shows a notification in every browser she turned them on in. */
+export async function sendPush(notification: { title: string; body: string; url: string; tag: string }): Promise<void> {
 	const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 	const privateKey = process.env.VAPID_PRIVATE_KEY;
 	if (!publicKey || !privateKey) throw new Error("Push not configured");
@@ -23,7 +28,7 @@ export async function sendRequestPush(request: BookingRequest): Promise<void> {
 	const subscriptions = (await db.select().from(pushSubscriptions)).filter((s) => isPushServiceEndpoint(s.endpoint));
 	if (!subscriptions.length) return;
 
-	const payload = JSON.stringify(requestPushPayload(request));
+	const payload = JSON.stringify(notification);
 	const vapidDetails = { subject: process.env.VAPID_SUBJECT || DEFAULT_SUBJECT, publicKey, privateKey };
 
 	const results = await Promise.allSettled(

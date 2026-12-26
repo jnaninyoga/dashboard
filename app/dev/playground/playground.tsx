@@ -63,9 +63,11 @@ import { EventsDemo } from "./events-demo";
 import { FeedbackDemo } from "./feedback-demo";
 import { FormsDemo } from "./forms-demo";
 import { MenusDemo } from "./menus-demo";
+import { MessagesDemo } from "./messages-demo";
 import { RequestsDemo } from "./requests-demo";
 import { TablesDemo } from "./tables-demo";
 import { WebsiteDemo } from "./website-demo";
+import { WhatsappDemo } from "./whatsapp-demo";
 
 export function Playground() {
 	const [sheetOpen, setSheetOpen] = useState(false);
@@ -132,6 +134,8 @@ export function Playground() {
 				<EventsDemo />
 				<WebsiteDemo />
 				<RequestsDemo />
+				<WhatsappDemo />
+				<MessagesDemo />
 				<TablesDemo />
 
 				<section className="flex flex-wrap items-center gap-3 rounded-3xl border bg-card p-6">
