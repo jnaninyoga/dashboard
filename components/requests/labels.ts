@@ -3,6 +3,7 @@
 
 import { toE164 } from "@/lib/domain/requests/phone";
 import { contactOf, emailSubject, whatsappReply } from "@/lib/domain/requests/reply";
+import { isEmail } from "@/lib/domain/requests/submission";
 import { whatsappHref } from "@/lib/utils/contact";
 import { type BookingRequest } from "@/services/database/schema";
 
@@ -27,7 +28,7 @@ export function replyHref(
 export function emailHref(
 	request: Pick<BookingRequest, "name" | "email" | "erasedAt" | "lang" | "kind" | "choiceLabel">,
 ): string | null {
-	if (request.erasedAt || !request.email) return null;
+	if (request.erasedAt || !request.email || !isEmail(request.email)) return null;
 	const body = `${whatsappReply(request)}\n\n`;
 	return `mailto:${request.email}?subject=${encodeURIComponent(emailSubject(request))}&body=${encodeURIComponent(body)}`;
 }

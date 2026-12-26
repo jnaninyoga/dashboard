@@ -47,7 +47,7 @@ function useRequestActions(request: RequestView) {
 	const erase = async () => {
 		const ok = await confirm({
 			title: `Erase ${request.name || "these"} details?`,
-			description: `Their name, phone${request.email ? ", email" : ""} and message are removed for good. The booking stays in your counts.`,
+			description: `Their name, phone${request.email ? ", email" : ""}${request.kind === "quote" ? ", organisation" : ""} and message are removed for good. The booking stays in your counts.`,
 			confirmLabel: "Erase",
 			destructive: true,
 		});

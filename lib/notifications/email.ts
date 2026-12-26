@@ -28,7 +28,8 @@ export async function sendRequestEmail(request: BookingRequest): Promise<void> {
 		from: { name: "Site jnaninyoga", address: SMTP_USER },
 		to: process.env.REQUESTS_EMAIL_TO || DEFAULT_TO,
 		// Replying writes to the visitor when they gave an email (the companies page asks for one).
-		replyTo: request.email ?? undefined,
+		// An address object, so nodemailer never parses the visitor's text as a list of addresses.
+		replyTo: request.email ? { name: "", address: request.email } : undefined,
 		subject,
 		text,
 		html,

@@ -44,10 +44,18 @@ export const RATE_LIMIT = { max: 5, windowMinutes: 10 } as const;
 
 const clip = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-/** One address, no spaces, a dot in the domain: what the website's form checks too. RFC 5321 caps it at 254. */
+/**
+ * A plain address: letters, digits and . _ + ' - before the @, a dotted domain, at most 254 characters
+ * (RFC 5321). The website's form checks the same. Nothing that a mailto link or a mail header reads as
+ * syntax (? & = % , ; < > quotes, spaces) gets through, so it can't add recipients where it is used.
+ */
+export function isEmail(value: string): boolean {
+	return value.length <= 254 && /^[A-Za-z0-9._+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(value);
+}
+
 function readEmail(value: unknown): string | null {
 	const email = typeof value === "string" ? value.trim() : "";
-	return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : null;
+	return isEmail(email) ? email : null;
 }
 
 /**

@@ -9,7 +9,7 @@ import { confirmedPeople, lockSession } from "@/lib/events/store";
 import { db } from "@/services/database";
 import { bookingRequests } from "@/services/database/schema";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 type Result = { success?: true; error?: string; ref?: string };
 
@@ -60,16 +60,30 @@ export async function setRequestStatusAction(id: string, status: RequestStatus):
 	}
 }
 
+/** What an erased quote request is called once its organisation is gone. */
+const ERASED_QUOTE_LABEL = "Devis";
+
 /**
- * Erases the person's details at their request: their name, phone, email and
- * message go for good; the request stays, so counts and history add up.
+ * Erases the person's details at their request: their name, phone, email,
+ * message and a quote's organisation go for good; the request stays, so
+ * counts and history add up.
  */
 export async function eraseRequestAction(id: string): Promise<Result> {
 	await requireUser();
 	try {
 		const erased = await db
 			.update(bookingRequests)
-			.set({ name: "", phone: "", email: null, message: null, ipHash: null, clientId: null, erasedAt: new Date() })
+			.set({
+				name: "",
+				phone: "",
+				email: null,
+				message: null,
+				// A quote's label names the organisation ("Devis · Riad Jnane"); a card's or a class's stays for her counts.
+				choiceLabel: sql`case when ${bookingRequests.kind} = 'quote' then ${ERASED_QUOTE_LABEL} else ${bookingRequests.choiceLabel} end`,
+				ipHash: null,
+				clientId: null,
+				erasedAt: new Date(),
+			})
 			.where(eq(bookingRequests.id, id))
 			.returning({ id: bookingRequests.id });
 		if (!erased.length) return { error: "This request no longer exists." };
