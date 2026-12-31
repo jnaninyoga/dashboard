@@ -1,3 +1,5 @@
+import { GraphError } from "@/services/meta/graph";
+
 import { describe, expect, it } from "vitest";
 
 import { withoutVisitorData } from "./redact";
@@ -25,6 +27,11 @@ describe("withoutVisitorData", () => {
 			constraint: "booking_requests_ref_unique",
 			query: 'insert into "booking_requests" ("name", "phone") values ($1, $2)',
 		});
+	});
+
+	it("keeps Meta's error code, a number", () => {
+		const error = new GraphError("refused", "212600000001 can't receive it", { code: 131026 });
+		expect(withoutVisitorData(error)).toEqual({ name: "GraphError", code: 131026 });
 	});
 
 	it("names a plain failure without its message", () => {

@@ -19,6 +19,12 @@ describe("encodePhoto", () => {
 		expect(encode).toHaveBeenLastCalledWith("image/jpeg", 0.82);
 	});
 
+	it("makes a JPEG straight away for WhatsApp", async () => {
+		const encode = vi.fn(async (type: string) => blob(type));
+		expect((await encodePhoto(encode, "jpeg")).type).toBe("image/jpeg");
+		expect(encode).toHaveBeenCalledTimes(1);
+	});
+
 	it("fails clearly when the browser can encode neither", async () => {
 		await expect(encodePhoto(async () => null)).rejects.toThrow("can't encode");
 	});

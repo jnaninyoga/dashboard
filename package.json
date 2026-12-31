@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "vitest run --config vitest.db.config.mts",
     "db:check": "drizzle-kit generate --name schema-drift-check && git diff --exit-code --stat -- services/database/migrations",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",

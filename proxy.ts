@@ -12,6 +12,8 @@ function isPublicRoute(path: string) {
 		path.startsWith("/api/public/") ||
 		// Vercel's daily cron; the route checks CRON_SECRET itself.
 		path.startsWith("/api/cron/") ||
+		// Meta's webhook; the route checks the signature itself.
+		path === "/api/whatsapp/webhook" ||
 		// PWA files must load signed out too, or install/offline breaks on /login
 		path === "/manifest.webmanifest" ||
 		path.startsWith("/serwist/") ||

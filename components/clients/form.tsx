@@ -15,6 +15,7 @@ import { Form } from "@/components/ui/form";
 import { createClientAction, updateClientAction } from "@/lib/actions/clients/mutations";
 import { HEALTH_TEMPLATE, type HealthSection } from "@/lib/config/health";
 import { clientDraftKey } from "@/lib/domain/clients/draft";
+import { agreementToSave } from "@/lib/domain/whatsapp/consent";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { 
     type Discount, 
@@ -54,6 +55,8 @@ interface ClientFormProps {
     discounts: Discount[];
 	/** Where a new client comes from ("booking-<id>"): its draft is kept apart. */
 	draftSource?: string;
+	/** Since when this phone asked to stop WhatsApp messages. */
+	whatsappStoppedAt?: Date | null;
 }
 
 type Draft = { values: Partial<ClientFormValues>; step: number };
@@ -99,6 +102,7 @@ function ClientFormBody({
 	mode,
 	discounts,
 	draftSource,
+	whatsappStoppedAt,
 	draft,
 	draftReady,
 }: ClientFormProps & { draft: Draft | null; draftReady: boolean }) {
@@ -134,6 +138,9 @@ function ClientFormBody({
 			consultationReason: "",
 			intakeData: {},
 			...initialData,
+			// Unset until she touches it: until then it shows where the phone stands.
+			whatsappOk: undefined,
+			whatsappOkHow: initialData?.whatsappOkHow ?? "in_person",
 			// Ensure enums are set or undefined, not null
 			gender: initialData?.gender || undefined,
 			referralSource: initialData?.referralSource || undefined,
@@ -146,6 +153,12 @@ function ClientFormBody({
 	});
 
 
+	const whatsappBefore = {
+		phone: initialData?.phone,
+		ok: initialData?.whatsappOk,
+		how: initialData?.whatsappOkHow,
+		stoppedAt: whatsappStoppedAt,
+	};
 	const watchedValues = useWatch({ control: form.control });
 	// Read during render: react-hook-form only tracks what render reads.
 	const { isDirty } = form.formState;
@@ -187,7 +200,12 @@ function ClientFormBody({
     // Handle server state
     useEffect(() => {
         if (state?.success) {
-            notify.success(mode === "create" ? "Client added" : "Changes saved");
+            if ("stillStopped" in state && state.stillStopped) {
+                // Long enough to read; their profile, where she lands, says it too.
+                notify.warning("Saved. WhatsApp stays stopped", "This phone asked for no more messages. If they said yes again, record it here, under WhatsApp.", 8000);
+            } else {
+                notify.success(mode === "create" ? "Client added" : "Changes saved");
+            }
             if (keepsDraft) forgetDraft(STORAGE_KEY);
             router.push(doneHref("id" in state && typeof state.id === "string" ? state.id : initialData?.id));
         } else if (state?.error) {
@@ -279,6 +297,16 @@ function ClientFormBody({
 				formData.append("initialPaymentMethod", values.initialPaymentMethod ?? "cash");
 			}
 
+			const agreement = agreementToSave(whatsappBefore, {
+				phone: values.phone,
+				ok: values.whatsappOk,
+				how: values.whatsappOkHow,
+			});
+			if (agreement) {
+				formData.append("whatsappOk", agreement);
+				formData.append("whatsappOkHow", values.whatsappOkHow ?? "in_person");
+			}
+
 			if (values.intakeData) {
 				Object.entries(values.intakeData).forEach(([key, val]) => {
 					if (val) formData.append(key, val);
@@ -320,7 +348,7 @@ function ClientFormBody({
 						submitLabel={mode === "create" ? "Add client" : "Save changes"}
 						mode={mode}
 					>
-						{currentStep === 0 ? <StepPersonalDetails form={form} discounts={discounts} /> : null}
+						{currentStep === 0 ? <StepPersonalDetails form={form} discounts={discounts} whatsappBefore={whatsappBefore} /> : null}
 						{currentStep === 1 ? (
 							<StepHealthWellness
 								form={form}

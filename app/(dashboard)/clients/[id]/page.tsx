@@ -6,10 +6,12 @@ import { CardsSection } from "@/components/clients/profile/cards";
 import { ProfileHeader } from "@/components/clients/profile/header";
 import { HealthSection } from "@/components/clients/profile/health";
 import { VisitsSection } from "@/components/clients/profile/visits";
+import { WhatsappSection } from "@/components/clients/profile/whatsapp";
 import { getGoogleContactPhotoAction } from "@/lib/actions/clients/mutations";
 import { getClientByIdAction, getClientHealthNotes, getClientVisits } from "@/lib/actions/clients/queries";
 import { getMembershipProductsAction } from "@/lib/actions/clients/wallets";
 import { getDiscounts } from "@/lib/actions/settings";
+import { getClientWhatsappAction } from "@/lib/actions/whatsapp/consent";
 import { healthPicture } from "@/lib/domain/clients/health";
 import { studioDateString } from "@/lib/utils/time";
 
@@ -26,7 +28,8 @@ export async function generateMetadata(props: { params: Params }): Promise<Metad
 
 /**
  * A client's page, in the order she needs it: their cards (and the sale),
- * their visits, their health before class, then who they are. On a wide
+ * their visits, their health before class, whether they get her WhatsApp
+ * messages, then who they are. On a wide
  * screen the cards and visits take the main column, health and the rest
  * the side.
  */
@@ -35,12 +38,13 @@ export default async function ClientProfilePage(props: { params: Params; searchP
 	// From a refused check-in or a renewal: straight to selling a membership.
 	const { sell } = await props.searchParams;
 
-	const [{ client, error }, { products }, discounts, notes, visits] = await Promise.all([
+	const [{ client, error }, { products }, discounts, notes, visits, whatsapp] = await Promise.all([
 		getClientByIdAction(id),
 		getMembershipProductsAction(),
 		getDiscounts(),
 		getClientHealthNotes(id),
 		getClientVisits(id),
+		getClientWhatsappAction(id),
 	]);
 	if (error || !client) notFound();
 
@@ -79,6 +83,7 @@ export default async function ClientProfilePage(props: { params: Params; searchP
 				</div>
 				<div className="flex min-w-0 flex-col gap-8">
 					<HealthSection clientId={client.id} notes={notes} intake={(client.intakeData as Record<string, string>) ?? {}} />
+					<WhatsappSection clientId={client.id} whatsapp={whatsapp.data} />
 					<AboutSection client={client} discount={client.discount} />
 				</div>
 			</div>

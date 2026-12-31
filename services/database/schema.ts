@@ -124,6 +124,38 @@ export const siteLangEnum = pgEnum("site_lang", ["fr", "en"]);
 export const wordsFormEnum = pgEnum("words_form", ["words", "poem"]);
 export const wordsLangEnum = pgEnum("words_lang", ["fr", "en", "ar"]);
 
+// WhatsApp messages to clients (docs/specs/whatsapp-messages.md).
+export const whatsappOkHowEnum = pgEnum("whatsapp_ok_how", ["in_person", "whatsapp", "form"]);
+export const whatsappModeEnum = pgEnum("whatsapp_mode", ["own_number", "second_number"]);
+export const whatsappLanguageEnum = pgEnum("whatsapp_language", ["fr", "en", "ar"]);
+export const whatsappTemplateStatusEnum = pgEnum("whatsapp_template_status", [
+	"pending",
+	"approved",
+	"rejected",
+	"paused",
+	"disabled",
+]);
+export const whatsappCategoryEnum = pgEnum("whatsapp_category", ["marketing", "utility", "authentication"]);
+export const whatsappSendStatusEnum = pgEnum("whatsapp_send_status", [
+	"waiting_approval",
+	"sending",
+	"sent",
+	"refused",
+	"cancelled",
+]);
+// "sending" marks a row one worker has claimed: a crash leaves it there, and
+// it is never sent again on its own, so no phone gets a message twice.
+export const whatsappFileKindEnum = pgEnum("whatsapp_file_kind", ["image", "video", "document"]);
+export const whatsappMessageStatusEnum = pgEnum("whatsapp_message_status", [
+	"queued",
+	"sending",
+	"sent",
+	"delivered",
+	"read",
+	"failed",
+	"held_back",
+]);
+
 export const clients = pgTable("clients", {
 	id: uuid("id").defaultRandom().primaryKey(),
 	googleContactResourceName: text("google_contact_resource_name"),
@@ -440,6 +472,171 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 	lastOkAt: timestamp("last_ok_at"),
 });
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+
+/**
+ * Who agreed to WhatsApp messages. A phone agrees, not a client: a mother and
+ * her children share one. No row means nobody asked yet.
+ */
+export const whatsappPhones = pgTable("whatsapp_phones", {
+	// `phoneKey(phone)`, so every way of writing a number is the same phone.
+	phoneKey: text("phone_key").primaryKey(),
+	okAt: timestamp("ok_at"),
+	okHow: whatsappOkHowEnum("ok_how"),
+	// Overrides `okAt` until she records a new agreement.
+	stopAt: timestamp("stop_at"),
+	// The last automatic answer from the announcements number.
+	autoReplyAt: timestamp("auto_reply_at"),
+	updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type WhatsappPhone = typeof whatsappPhones.$inferSelect;
+
+/** The studio's one WhatsApp connection (the row's id is always "whatsapp"). */
+export const whatsappConnection = pgTable("whatsapp_connection", {
+	id: text("id").primaryKey().default("whatsapp"),
+	mode: whatsappModeEnum("mode").notNull(),
+	wabaId: text("waba_id").notNull(),
+	phoneNumberId: text("phone_number_id").notNull(),
+	displayPhone: text("display_phone").notNull(),
+	displayName: text("display_name").notNull(),
+	// Sealed with META_TOKEN_KEY (lib/crypto/token.ts), never plain.
+	token: text("token").notNull(),
+	// Her usual number, for the automatic answer of a second number.
+	replyPhone: text("reply_phone"),
+	connectedBy: text("connected_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+	connectedAt: timestamp("connected_at").defaultNow().notNull(),
+	checkedAt: timestamp("checked_at"),
+	brokenAt: timestamp("broken_at"),
+});
+export type WhatsappConnectionRow = typeof whatsappConnection.$inferSelect;
+
+/**
+ * An attachment she picked: complete, checked, and handed to Meta. Meta keeps
+ * its copy for 30 days, and so do we (`whatsappFileParts`); the row stays, so
+ * an old message still says what it carried.
+ */
+export const whatsappFiles = pgTable("whatsapp_files", {
+	// Made in the browser, before the first part is sent.
+	id: uuid("id").primaryKey(),
+	kind: whatsappFileKindEnum("kind").notNull(),
+	mime: text("mime").notNull(),
+	name: text("name").notNull(),
+	size: integer("size").notNull(),
+	/** A photo made small, to show with the message once the photo itself is gone. */
+	thumb: bytea("thumb"),
+	mediaId: text("media_id").notNull(),
+	/** Meta ties the id to the number it was uploaded for. */
+	mediaPhoneId: text("media_phone_id").notNull(),
+	mediaAt: timestamp("media_at").notNull(),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type WhatsappFile = typeof whatsappFiles.$inferSelect;
+
+/** The file's bytes, as they arrived: the parts come first, the file once they're all here. */
+export const whatsappFileParts = pgTable(
+	"whatsapp_file_parts",
+	{
+		fileId: uuid("file_id").notNull(),
+		part: integer("part").notNull(),
+		data: bytea("data").notNull(),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.fileId, t.part] }), index("whatsapp_file_parts_created_idx").on(t.createdAt)],
+);
+
+/** Wordings Meta reviewed, reused when she sends the same text again. */
+export const whatsappTemplates = pgTable("whatsapp_templates", {
+	id: uuid("id").defaultRandom().primaryKey(),
+	body: text("body").notNull(),
+	language: whatsappLanguageEnum("language").notNull(),
+	fingerprint: text("fingerprint").notNull().unique(),
+	metaName: text("meta_name").notNull().unique(),
+	metaId: text("meta_id").unique(),
+	/** The kind of attachment above the text, and the file Meta reviews as its example. */
+	header: whatsappFileKindEnum("header"),
+	fileId: uuid("file_id").references(() => whatsappFiles.id, { onDelete: "set null" }),
+	category: whatsappCategoryEnum("category"),
+	status: whatsappTemplateStatusEnum("status").notNull().default("pending"),
+	rejectedReason: text("rejected_reason"),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+	decidedAt: timestamp("decided_at"),
+});
+export type WhatsappTemplate = typeof whatsappTemplates.$inferSelect;
+
+/** One message she sent to a list of clients. */
+export const whatsappSends = pgTable(
+	"whatsapp_sends",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		templateId: uuid("template_id")
+			.notNull()
+			.references(() => whatsappTemplates.id, { onDelete: "restrict" }),
+		text: text("text").notNull(),
+		fileId: uuid("file_id").references(() => whatsappFiles.id, { onDelete: "set null" }),
+		status: whatsappSendStatusEnum("status").notNull(),
+		refusedReason: text("refused_reason"),
+		createdBy: text("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+		sentAt: timestamp("sent_at"),
+	},
+	(t) => [index("whatsapp_sends_status_idx").on(t.status)],
+);
+export type WhatsappSend = typeof whatsappSends.$inferSelect;
+
+/** One phone in a send. */
+export const whatsappMessages = pgTable(
+	"whatsapp_messages",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		sendId: uuid("send_id")
+			.notNull()
+			.references(() => whatsappSends.id, { onDelete: "cascade" }),
+		phoneKey: text("phone_key").notNull(),
+		phone: text("phone").notNull(),
+		// Whose details fill it in.
+		clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+		// Every picked client on that phone.
+		clientIds: uuid("client_ids").array().notNull(),
+		fields: jsonb("fields").$type<Record<string, string>>().notNull(),
+		wamid: text("wamid").unique(),
+		status: whatsappMessageStatusEnum("status").notNull().default("queued"),
+		errorCode: integer("error_code"),
+		error: text("error"),
+		updatedAt: timestamp("updated_at").defaultNow().notNull(),
+	},
+	(t) => [
+		unique("whatsapp_messages_send_phone_unique").on(t.sendId, t.phoneKey),
+		index("whatsapp_messages_send_status_idx").on(t.sendId, t.status),
+	],
+);
+export type WhatsappMessage = typeof whatsappMessages.$inferSelect;
+
+/** Lists of clients she saved to write to again. */
+export const clientLists = pgTable("client_lists", {
+	id: uuid("id").defaultRandom().primaryKey(),
+	name: text("name").notNull(),
+	clientIds: uuid("client_ids")
+		.array()
+		.notNull()
+		.default(sql`'{}'::uuid[]`),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+	updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type ClientList = typeof clientLists.$inferSelect;
+
+export const whatsappSendsRelations = relations(whatsappSends, ({ one, many }) => ({
+	template: one(whatsappTemplates, {
+		fields: [whatsappSends.templateId],
+		references: [whatsappTemplates.id],
+	}),
+	messages: many(whatsappMessages),
+}));
+
+export const whatsappMessagesRelations = relations(whatsappMessages, ({ one }) => ({
+	send: one(whatsappSends, {
+		fields: [whatsappMessages.sendId],
+		references: [whatsappSends.id],
+	}),
+}));
 
 export const bookingRequestsRelations = relations(bookingRequests, ({ one }) => ({
 	client: one(clients, {
