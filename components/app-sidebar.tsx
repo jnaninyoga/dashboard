@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { NavUser } from "@/components/nav-user";
+import { NewFlag } from "@/components/new-flag";
 import { QuickActionsMenu } from "@/components/quick-actions";
 import { newRequestsLabel, useNewRequests } from "@/components/requests/new-requests-count";
 import { SidebarPattern } from "@/components/sidebar-pattern";
@@ -23,7 +24,7 @@ import {
 	SidebarRail,
 	useSidebar,
 } from "@/components/ui/sidebar";
-import { dashboardConfig, isCurrent, type NavItem, SETTINGS_COOKIE } from "@/lib/config/dashboard";
+import { dashboardConfig, isCurrent, isNew, type NavItem, SETTINGS_COOKIE } from "@/lib/config/dashboard";
 import { cn } from "@/lib/utils/ui";
 import { type UserProfile } from "@/lib/utils/user";
 
@@ -45,9 +46,10 @@ const navIcon =
 function NavLink({ item, onNavigate, badge = 0 }: { item: NavItem; onNavigate: () => void; badge?: number }) {
 	const pathname = usePathname();
 	const current = isCurrent(pathname, item.url);
+	const fresh = isNew(item);
 	return (
 		<SidebarMenuItem>
-			<SidebarMenuButton asChild isActive={current} tooltip={item.title} className={navButton}>
+			<SidebarMenuButton asChild isActive={current} tooltip={fresh ? `${item.title} · New` : item.title} className={navButton}>
 				<Link href={item.url} onClick={onNavigate} aria-current={current ? "page" : undefined}>
 					<item.icon
 						size={20}
@@ -55,8 +57,16 @@ function NavLink({ item, onNavigate, badge = 0 }: { item: NavItem; onNavigate: (
 						className={cn(navIcon, current && "text-sidebar-primary motion-safe:animate-nav-pop")}
 					/>
 					<span>{item.title}</span>
+					{fresh ? <NewFlag className="ml-auto group-data-[collapsible=icon]:hidden" /> : null}
 				</Link>
 			</SidebarMenuButton>
+			{/* With the sidebar down to icons, a dot says the same. */}
+			{fresh ? (
+				<span
+					aria-hidden
+					className="pointer-events-none absolute top-1 right-1 hidden size-2 rounded-full bg-primary ring-2 ring-sidebar group-data-[collapsible=icon]:block"
+				/>
+			) : null}
 			{badge > 0 ? (
 				<SidebarMenuBadge
 					aria-label={newRequestsLabel(badge)}
@@ -79,6 +89,8 @@ export function AppSidebar({
 	const { isMobile, setOpenMobile, state } = useSidebar();
 	const onSettingsPage = dashboardConfig.settings.some((item) => isCurrent(pathname, item.url));
 	const [settingsOpen, setSettingsOpen] = React.useState(settingsOpenAtLoad || onSettingsPage);
+	// Folded, Settings carries the flag of what's new inside it.
+	const newInSettings = dashboardConfig.settings.some((item) => isNew(item));
 
 	// On phones the sidebar is a sheet over the page: close it once a link
 	// is chosen, or it stays covering the screen after navigating.
@@ -168,6 +180,7 @@ export function AppSidebar({
 								>
 									<Setting2 size={20} variant="Linear" className="motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover/settings:rotate-45" />
 									<span className="flex-1 text-left">Settings</span>
+									{newInSettings && !settingsOpen ? <NewFlag className="motion-safe:animate-in motion-safe:fade-in" /> : null}
 									<ArrowDown2
 										size={16}
 										className="transition-transform duration-300 group-data-[state=open]/settings:rotate-180 motion-reduce:transition-none"

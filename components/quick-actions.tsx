@@ -3,6 +3,7 @@
 import { createContext, useContext, useRef, useState } from "react";
 import Link from "next/link";
 
+import { NewFlag } from "@/components/new-flag";
 import { NewSessionDialog } from "@/components/schedule/sessions/new-dialog";
 import {
 	DropdownMenu,
@@ -10,6 +11,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { isNew, WHATSAPP_NEW_UNTIL } from "@/lib/config/dashboard";
 
 import { CalendarAdd, CardAdd, DocumentText1, type Icon, MessageAdd, UserAdd } from "iconsax-reactjs";
 
@@ -42,12 +44,15 @@ function ActionItem({
 	title,
 	hint,
 	href,
+	fresh = false,
 	onSelect,
 }: {
 	icon: Icon;
 	title: string;
 	hint: string;
 	href?: string;
+	/** Flagged "New" (see `isNew`). */
+	fresh?: boolean;
 	onSelect?: () => void;
 }) {
 	const content = (
@@ -56,7 +61,10 @@ function ActionItem({
 				<ItemIcon size={20} variant="Bulk" className="size-5 text-primary" />
 			</span>
 			<span className="flex min-w-0 flex-col">
-				<span className="font-medium text-foreground">{title}</span>
+				<span className="flex items-center gap-2 font-medium text-foreground">
+					{title}
+					{fresh ? <NewFlag /> : null}
+				</span>
 				<span className="text-xs text-muted-foreground">{hint}</span>
 			</span>
 		</>
@@ -89,7 +97,14 @@ export function QuickActionItems({ onChoose }: { onChoose?: () => void }) {
 			/>
 			<ActionItem icon={UserAdd} title="Add client" hint="A new student" href="/clients/add" onSelect={onChoose} />
 			<ActionItem icon={CardAdd} title="Sell a card" hint="Pick the client, then Wallet" href="/clients" onSelect={onChoose} />
-			<ActionItem icon={MessageAdd} title="Message" hint="WhatsApp to a list of clients" href="/messages?new=1" onSelect={onChoose} />
+			<ActionItem
+				icon={MessageAdd}
+				title="Message"
+				hint="WhatsApp to a list of clients"
+				href="/messages?new=1"
+				fresh={isNew({ newUntil: WHATSAPP_NEW_UNTIL })}
+				onSelect={onChoose}
+			/>
 			<ActionItem
 				icon={DocumentText1}
 				title="New quotation"
