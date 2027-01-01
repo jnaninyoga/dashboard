@@ -24,7 +24,16 @@ export type NavItem = {
 	icon: Icon;
 	/** Where the item counts as current, when wider than its own page. */
 	match?: string;
+	/** Flagged "New" until this day (YYYY-MM-DD), so she notices it; then it goes by itself. */
+	newUntil?: string;
 };
+
+/** WhatsApp messages reached the dashboard on 2026-12-31. */
+export const WHATSAPP_NEW_UNTIL = "2027-03-01";
+
+/** Whether an item still wears its "New" flag. */
+export const isNew = (item: { newUntil?: string }, now = new Date()) =>
+	item.newUntil !== undefined && now < new Date(`${item.newUntil}T00:00:00Z`);
 
 /**
  * The navigation, in the words of her day: what's happening today, the studio
@@ -49,7 +58,7 @@ export const dashboardConfig = {
 				{ title: "Schedule", url: "/schedule", icon: Calendar },
 				{ title: "Clients", url: "/clients", icon: People },
 				// WhatsApp to a list of clients.
-				{ title: "Messages", url: "/messages", icon: Message },
+				{ title: "Messages", url: "/messages", icon: Message, newUntil: WHATSAPP_NEW_UNTIL },
 			],
 		},
 		{
@@ -72,7 +81,7 @@ export const dashboardConfig = {
 		{ title: "Studio profile", url: "/settings/company", icon: Shop },
 		{ title: "Studio hours", url: "/settings/schedule", icon: Timer1 },
 		{ title: "Notifications", url: "/settings/notifications", icon: Notification },
-		{ title: "WhatsApp", url: "/settings/whatsapp", icon: Whatsapp },
+		{ title: "WhatsApp", url: "/settings/whatsapp", icon: Whatsapp, newUntil: WHATSAPP_NEW_UNTIL },
 	] satisfies NavItem[],
 };
 

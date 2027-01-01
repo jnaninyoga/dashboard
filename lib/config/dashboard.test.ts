@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bottomBar, dashboardConfig, isCurrent } from "./dashboard";
+import { bottomBar, dashboardConfig, isCurrent, isNew, WHATSAPP_NEW_UNTIL } from "./dashboard";
 
 describe("isCurrent", () => {
 	it("marks the dashboard only on the home page", () => {
@@ -45,6 +45,21 @@ describe("navigation", () => {
 		expect(priceList.items.map((item) => item.title)).toEqual(["Memberships", "Partner rates", "Discounts"]);
 		expect(dashboardConfig.settings.map((item) => item.title)).toEqual(["Studio profile", "Studio hours", "Notifications", "WhatsApp"]);
 		expect(dashboardConfig.settings.map((item) => item.url)).toContain("/settings/notifications");
+	});
+});
+
+describe("new", () => {
+	const everything = [...dashboardConfig.sections.flatMap((section) => section.items), ...dashboardConfig.settings];
+	const flagged = (now: Date) => everything.filter((item) => isNew(item, now)).map((item) => item.url);
+
+	it("flags WhatsApp messages and their setting as new, and nothing else", () => {
+		expect(flagged(new Date("2027-01-05T10:00:00Z"))).toEqual(["/messages", "/settings/whatsapp"]);
+	});
+
+	it("stops flagging them on their date, by itself", () => {
+		expect(flagged(new Date(`${WHATSAPP_NEW_UNTIL}T00:00:00Z`))).toEqual([]);
+		const lastMoment = new Date(new Date(`${WHATSAPP_NEW_UNTIL}T00:00:00Z`).getTime() - 1);
+		expect(isNew({ newUntil: WHATSAPP_NEW_UNTIL }, lastMoment)).toBe(true);
 	});
 });
 
