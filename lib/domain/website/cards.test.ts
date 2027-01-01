@@ -110,6 +110,7 @@ describe("sitePayload with events", () => {
 			photo: false,
 			photoVersion: null,
 			words: [],
+			media: [],
 		};
 		expect(sitePayload({ hours: DEFAULT_HOURS, products: [], events: [event], now: new Date("2026-06-10T10:00:00Z") }).events).toEqual([event]);
 	});

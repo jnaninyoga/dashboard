@@ -1,7 +1,9 @@
+import { GET as photoRoute } from "@/app/api/public/v1/events/[slug]/photo/route";
 import { addMediaAction, prepareMediaUploadAction, reframeMediaAction, removeMediaAction, reorderMediaAction } from "@/lib/actions/event-media";
 import { type MediaRole, STORAGE_BYTES } from "@/lib/domain/events/media";
+import { loadSitePayload } from "@/lib/website/site-data";
 import { db } from "@/services/database";
-import { sessionMedia, studioSessions } from "@/services/database/schema";
+import { sessionMedia, sessionPhotos, studioSessions } from "@/services/database/schema";
 
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeEach, expect, it } from "vitest";
@@ -237,4 +239,34 @@ it("reframing can't take, or delete, another photo's 4:5 copy", async () => {
 	expect((await reframeMediaAction(first.id, { framing: 0.3, id: b.id })).error).toBeTruthy();
 	expect(objects.has(second.key)).toBe(true);
 	expect(objects.has(first.socialKey!)).toBe(true);
+});
+
+const askPhoto = (slug: string) => photoRoute(new Request(`http://dash.test/api/public/v1/events/${slug}/photo`), { params: Promise.resolve({ slug }) });
+
+it("the website gets each shown event's photos, and the old photo address sends it to the cover", async () => {
+	const shown = await outdoorSession("lever");
+	const { id } = await upload(shown.id);
+	await add(shown.id, id);
+	await add(shown.id, (await upload(shown.id)).id);
+	const hidden = await outdoorSession("cache");
+	await add(hidden.id, (await upload(hidden.id)).id);
+	await db.update(studioSessions).set({ onWebsite: false }).where(eq(studioSessions.id, hidden.id));
+	const before = await outdoorSession("avant");
+	await db.insert(sessionPhotos).values({ sessionId: before.id, mime: "image/webp", data: Buffer.from("old photo") });
+
+	const payload = await loadSitePayload(new Date("2026-06-01T00:00:00Z"));
+	const bySlug = new Map(payload.events.map((event) => [event.slug, event]));
+	expect(bySlug.get("lever")?.media.map((m) => m.url)).toEqual([`https://media.test/events/${shown.id}/${id}.webp`, expect.stringMatching(/\.webp$/)]);
+	expect(bySlug.get("lever")).toMatchObject({ photo: true });
+	expect(bySlug.has("cache")).toBe(false);
+	expect(bySlug.get("avant")).toMatchObject({ photo: true, media: [] });
+	expect(JSON.stringify(payload)).not.toContain("-social.jpg");
+
+	const cover = await askPhoto("lever");
+	expect(cover.status).toBe(302);
+	expect(cover.headers.get("location")).toBe(`https://media.test/events/${shown.id}/${id}.webp`);
+	expect((await askPhoto("cache")).status).toBe(404);
+	const old = await askPhoto("avant");
+	expect(old.status).toBe(200);
+	expect(await old.text()).toBe("old photo");
 });

@@ -211,7 +211,47 @@ describe("siteEvents", () => {
 			photo: true,
 			photoVersion: Date.parse("2026-06-02T10:00:00Z"),
 			words: [],
+			media: [],
 		});
+	});
+
+	const photo = (id: string, position: number, createdAt: string) => ({
+		id,
+		kind: "photo" as const,
+		position,
+		url: `https://media.jnaninyoga.com/events/s1/${id}.webp`,
+		thumbUrl: `https://media.jnaninyoga.com/events/s1/${id}-thumb.webp`,
+		socialUrl: `https://media.jnaninyoga.com/events/s1/${id}-social.jpg`,
+		framing: 0.5,
+		width: 1600,
+		height: 1067,
+		bytes: 850_000,
+		durationMs: null,
+		createdAt: new Date(createdAt),
+	});
+
+	it("sends the event's photos in her order, without what the site doesn't need", () => {
+		const media = new Map([["s1", [photo("p2", 1, "2026-06-03T10:00:00Z"), photo("p1", 0, "2026-06-04T10:00:00Z")]]]);
+		const [event] = siteEvents([base], new Map(), media);
+		expect(event.media).toEqual([
+			{ kind: "photo", url: "https://media.jnaninyoga.com/events/s1/p1.webp", thumbUrl: "https://media.jnaninyoga.com/events/s1/p1-thumb.webp", width: 1600, height: 1067 },
+			{ kind: "photo", url: "https://media.jnaninyoga.com/events/s1/p2.webp", thumbUrl: "https://media.jnaninyoga.com/events/s1/p2-thumb.webp", width: 1600, height: 1067 },
+		]);
+	});
+
+	it("makes the first photo the cover, over the old single photo", () => {
+		const media = new Map([["s1", [photo("p1", 0, "2026-06-04T10:00:00Z")]]]);
+		const [event] = siteEvents([{ ...base, photoUpdatedAt: new Date("2026-06-02T10:00:00Z") }], new Map(), media);
+		expect(event).toMatchObject({ photo: true, photoVersion: Date.parse("2026-06-04T10:00:00Z") });
+	});
+
+	it("has no cover and no media without photos", () => {
+		expect(siteEvents([base], new Map(), new Map())[0]).toMatchObject({ photo: false, photoVersion: null, media: [] });
+	});
+
+	it("carries nothing for an event switched off, photos or not", () => {
+		const media = new Map([["s1", [photo("p1", 0, "2026-06-04T10:00:00Z")]]]);
+		expect(siteEvents([{ ...base, onWebsite: false }], new Map(), media)).toEqual([]);
 	});
 
 	it("carries what participants wrote about each event", () => {

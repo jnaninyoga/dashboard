@@ -1,7 +1,9 @@
 // Outdoor sessions as events, for the public API and the dashboard's rules.
 // A plain server module: none of this is an endpoint by itself.
 
+import { type MediaItem } from "@/lib/domain/events/media";
 import { isListed, type Places,places } from "@/lib/domain/events/rules";
+import { mediaBySession } from "@/lib/events/media";
 import { db } from "@/services/database";
 import { bookingRequests, participantWords, sessionPhotos, studioSessions } from "@/services/database/schema";
 
@@ -57,12 +59,16 @@ export async function placesBySlug(slugs: string[]): Promise<Record<string, Plac
 	return Object.fromEntries(rows.map((r) => [r.slug!, places(r.capacity, people.get(r.id) ?? 0)]));
 }
 
-/** A session's photo, for sessions the website shows (on it, or cancelled after it showed them). */
-export async function publicPhotoBySlug(slug: string) {
-	const [row] = await db
-		.select({ session: studioSessions, mime: sessionPhotos.mime, data: sessionPhotos.data, updatedAt: sessionPhotos.updatedAt })
-		.from(sessionPhotos)
-		.innerJoin(studioSessions, eq(studioSessions.id, sessionPhotos.sessionId))
+/**
+ * An event's cover, for sessions the website shows (on it, or cancelled after it showed them): its
+ * first photo on R2 when it has one, else the single photo it had before (until slice 5 drops it).
+ */
+export async function publicPhotoBySlug(
+	slug: string,
+): Promise<{ cover: MediaItem } | { cover: null; mime: string; data: Buffer; updatedAt: Date } | null> {
+	const [session] = await db
+		.select()
+		.from(studioSessions)
 		.where(
 			and(
 				eq(studioSessions.slug, slug),
@@ -70,7 +76,14 @@ export async function publicPhotoBySlug(slug: string) {
 				or(eq(studioSessions.status, "scheduled"), isNotNull(studioSessions.publishedAt)),
 			),
 		);
-	return row && isListed(row.session) ? row : null;
+	if (!session || !isListed(session)) return null;
+	const cover = (await mediaBySession([session.id])).get(session.id)?.find((item) => item.kind === "photo");
+	if (cover) return { cover };
+	const [photo] = await db
+		.select({ mime: sessionPhotos.mime, data: sessionPhotos.data, updatedAt: sessionPhotos.updatedAt })
+		.from(sessionPhotos)
+		.where(eq(sessionPhotos.sessionId, session.id));
+	return photo ? { cover: null, ...photo } : null;
 }
 
 /** Every outdoor session with when its photo changed, for the website's data. */

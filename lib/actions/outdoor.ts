@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth/require-user";
+import { type MediaItem } from "@/lib/domain/events/media";
 import { canTake, capacityProblem, eventProblems, isListed, type Places, places, slugify, uniqueSlug } from "@/lib/domain/events/rules";
 import { logServerError } from "@/lib/errors/server";
 import { checkOutdoorSession } from "@/lib/events/calendar-sync";
+import { mediaBySession, storageUsed } from "@/lib/events/media";
 import { confirmedPeople, lockSession, wordsBySession, type WordsItem } from "@/lib/events/store";
 import { fromStudioTime, STUDIO_TIME_ZONE } from "@/lib/utils/time";
 import { eventSchema, reservationSchema } from "@/lib/validators/event";
@@ -30,6 +32,10 @@ export type OutdoorSession = StudioSession & {
 	calendar: "ok" | "missing" | "unknown";
 	/** What participants wrote about it, oldest first, without their photos' bytes. */
 	words: WordsItem[];
+	/** Its photos in her order (the first is the cover). */
+	media: MediaItem[];
+	/** Bytes stored for every session's photos, for the storage line. */
+	storageUsed: number;
 };
 
 class Refused extends Error {}
@@ -54,12 +60,14 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 			.from(studioSessions)
 			.where(and(eq(studioSessions.googleEventId, googleEventId), eq(studioSessions.type, "outdoor")));
 		if (!row) return { data: null };
-		const [{ row: session, calendar }, reservations, people, [photo], words] = await Promise.all([
+		const [{ row: session, calendar }, reservations, people, [photo], words, media, used] = await Promise.all([
 			checkOutdoorSession(user.id, row),
 			db.select().from(bookingRequests).where(eq(bookingRequests.sessionId, row.id)).orderBy(desc(bookingRequests.createdAt)),
 			confirmedPeople(row.id),
 			db.select({ updatedAt: sessionPhotos.updatedAt }).from(sessionPhotos).where(eq(sessionPhotos.sessionId, row.id)),
 			wordsBySession([row.id]),
+			mediaBySession([row.id]),
+			storageUsed(),
 		]);
 		return {
 			data: {
@@ -70,6 +78,8 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 				photoVersion: photo ? photo.updatedAt.getTime() : null,
 				reservations,
 				words: words.get(row.id) ?? [],
+				media: media.get(row.id) ?? [],
+				storageUsed: used,
 			},
 		};
 	} catch (error) {
