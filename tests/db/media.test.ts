@@ -1,5 +1,5 @@
 import { GET as photoRoute } from "@/app/api/public/v1/events/[slug]/photo/route";
-import { addMediaAction, prepareMediaUploadAction, reframeMediaAction, removeMediaAction, reorderMediaAction } from "@/lib/actions/event-media";
+import { addMediaAction, prepareMediaUploadAction, publishMediaAction, reframeMediaAction, removeMediaAction, reorderMediaAction } from "@/lib/actions/event-media";
 import { type MediaRole, STORAGE_BYTES } from "@/lib/domain/events/media";
 import { loadSitePayload } from "@/lib/website/site-data";
 import { db } from "@/services/database";
@@ -269,4 +269,16 @@ it("the website gets each shown event's photos, and the old photo address sends 
 	const old = await askPhoto("avant");
 	expect(old.status).toBe(200);
 	expect(await old.text()).toBe("old photo");
+});
+
+it("a batch of photos rebuilds the website once, at the end, and only when it shows the event", async () => {
+	const shown = await outdoorSession("lever");
+	const quiet = await addMediaAction(shown.id, { id: (await upload(shown.id)).id, type: "image/webp", width: 1600, height: 1067, framing: 0.5 }, { rebuild: false });
+	expect(quiet).toEqual({ success: true });
+	expect(await publishMediaAction(shown.id)).toEqual({ success: true, website: "not_configured" });
+
+	const hidden = await outdoorSession("cache");
+	await db.update(studioSessions).set({ onWebsite: false }).where(eq(studioSessions.id, hidden.id));
+	expect(await publishMediaAction(hidden.id)).toEqual({ success: true });
+	expect((await publishMediaAction("00000000-0000-4000-8000-000000000000")).error).toBe("This session no longer exists.");
 });

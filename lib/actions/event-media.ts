@@ -104,8 +104,11 @@ export async function prepareMediaUploadAction(
 	}
 }
 
-/** Records a photo whose three files are uploaded, at the end of her list. */
-export async function addMediaAction(sessionId: string, item: unknown): Promise<Result> {
+/**
+ * Records a photo whose three files are uploaded, at the end of her list. Adding several, the page
+ * passes `rebuild: false` and calls `publishMediaAction` once at the end.
+ */
+export async function addMediaAction(sessionId: string, item: unknown, { rebuild = true }: { rebuild?: boolean } = {}): Promise<Result> {
 	await requireUser();
 	const parsed = addMediaSchema.safeParse(item);
 	if (!parsed.success) return { error: "Check the photo and try again." };
@@ -144,13 +147,25 @@ export async function addMediaAction(sessionId: string, item: unknown): Promise<
 		});
 		if (!added) return { error: "This photo is already in the list." };
 		refresh(session);
-		return { success: true, website: await website(session) };
+		return rebuild ? { success: true, website: await website(session) } : { success: true };
 	} catch (error) {
 		if (error instanceof Refused && error.message === "FULL") {
 			await discard(Object.values(keys), "Deleting a photo refused for lack of storage");
 			return { error: "Storage is full (10 GB). Remove photos you no longer need." };
 		}
 		return failure(error, "Couldn't add the photo", "Adding a session photo");
+	}
+}
+
+/** Asks the website to rebuild after she added several photos, when it shows the session. */
+export async function publishMediaAction(sessionId: string): Promise<Result> {
+	await requireUser();
+	try {
+		const session = await outdoorSession(sessionId);
+		const outcome = await website(session);
+		return outcome ? { success: true, website: outcome } : { success: true };
+	} catch (error) {
+		return failure(error, "Couldn't update the website", "Rebuilding the website after adding photos");
 	}
 }
 
