@@ -30,7 +30,7 @@ This is the command center for one person: Ouarda, who runs the JnaninYoga studi
 - Dialog, AlertDialog, DropdownMenu and Sheet stay on plain Radix. Animate-ui's DropdownMenu mismatches ids on hydration, and the owner found its Dialog motion jerky.
 - Drizzle ORM on postgres.js, with the database on Supabase Postgres. Better Auth runs inside the app (`lib/auth/`, tables in the same database) with Google as the only provider.
 - Google Calendar is the source of truth for sessions. Google Contacts holds the address book. Both are reached through `googleapis` (`services/google/`).
-- `@react-pdf/renderer` for quotes and invoices, Serwist for the PWA, Vitest for tests, sileo for toasts.
+- `@react-pdf/renderer` for quotes and invoices, Serwist to build the service worker (`app/sw.ts`: notifications only, it stores nothing on the phone, because pages hold health notes), Vitest for tests, sileo for toasts.
 - Hosted on Vercel. Cloudflare Workers was measured and rejected in Oct 2026: signed-in pages use 48–75 ms of CPU against the free plan's 10 ms limit.
 
 ## Where things live

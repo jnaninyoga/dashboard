@@ -1,27 +1,21 @@
 /// <reference lib="webworker" />
-import { defaultCache } from "@serwist/turbopack/worker";
-import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
-import { Serwist } from "serwist";
-
 import { openFromNotification } from "../lib/utils/notification-click";
-
-declare global {
-  interface WorkerGlobalScope extends SerwistGlobalConfig {
-    __SW_MANIFEST: (PrecacheEntry | string)[] | undefined;
-  }
-}
 
 declare const self: ServiceWorkerGlobalScope;
 
-const serwist = new Serwist({
-  precacheEntries: self.__SW_MANIFEST,
-  skipWaiting: true,
-  clientsClaim: true,
-  navigationPreload: true,
-  runtimeCaching: defaultCache,
+// Only here for notifications. It answers no request and keeps no copy of a
+// page: they hold health notes and phone numbers, and signing out wouldn't
+// clear a copy kept on the phone.
+self.addEventListener("install", () => void self.skipWaiting());
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      // What an earlier version may have kept.
+      for (const name of await caches.keys()) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  );
 });
-
-serwist.addEventListeners();
 
 // A booking from the website: the server sends { title, body, url, tag }.
 self.addEventListener("push", (event) => {
