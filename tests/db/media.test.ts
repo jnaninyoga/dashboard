@@ -206,3 +206,35 @@ it("a session that isn't outdoor, or is gone, is refused", async () => {
 	expect(gone.error).toBe("This session no longer exists.");
 	expect((await prepareMediaUploadAction(group.id, [{ role: "main", type: "image/png", size: 1000 }])).error).toBe("A photo in JPEG or WebP.");
 });
+
+it("a retry with another type never deletes a recorded photo's files", async () => {
+	const session = await outdoorSession("lever");
+	const { id, keys } = await upload(session.id);
+	await add(session.id, id);
+	const retry = await addMediaAction(session.id, { id, type: "image/jpeg", width: 1600, height: 1067, framing: 0.5 });
+	expect(retry.error).toBeTruthy();
+	expect(keys.filter((key) => !objects.has(key))).toEqual([]);
+	expect(await rows(session.id)).toHaveLength(1);
+});
+
+it("reframing can't take, or delete, another photo's 4:5 copy", async () => {
+	const session = await outdoorSession("lever");
+	const a = await upload(session.id);
+	await add(session.id, a.id);
+	const b = await upload(session.id);
+	await add(session.id, b.id);
+	const [first, second] = await rows(session.id);
+
+	const taken = await reframeMediaAction(first.id, { framing: 0.3, id: b.id });
+	expect(taken.error).toBeTruthy();
+	const [after] = await rows(session.id);
+	expect(after.socialKey).toBe(first.socialKey);
+	expect(objects.has(first.socialKey!)).toBe(true);
+	expect(objects.has(second.socialKey!)).toBe(true);
+
+	// Its copy gone from storage, a reframe naming it must still not touch what the other photo records.
+	objects.delete(second.socialKey!);
+	expect((await reframeMediaAction(first.id, { framing: 0.3, id: b.id })).error).toBeTruthy();
+	expect(objects.has(second.key)).toBe(true);
+	expect(objects.has(first.socialKey!)).toBe(true);
+});

@@ -1,5 +1,5 @@
 {
-  "id": "cfb7d644-a8ed-4f3e-beea-620dac068c24",
+  "id": "416c8891-042a-4cc1-99c0-0dae4f41f037",
   "prevId": "0ccaf418-f918-40cf-85af-f29c58bd979d",
   "version": "7",
   "dialect": "postgresql",
@@ -2209,6 +2209,13 @@
           "nullsNotDistinct": false,
           "columns": [
             "key"
+          ]
+        },
+        "session_media_social_key_unique": {
+          "name": "session_media_social_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "social_key"
           ]
         }
       },

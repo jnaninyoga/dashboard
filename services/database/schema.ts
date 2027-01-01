@@ -448,7 +448,7 @@ export const sessionMedia = pgTable(
 		position: integer("position").notNull(),
 		key: text("key").notNull().unique(),
 		thumbKey: text("thumb_key").notNull(),
-		socialKey: text("social_key"),
+		socialKey: text("social_key").unique(),
 		framing: real("framing").notNull().default(0.5),
 		width: integer("width").notNull(),
 		height: integer("height").notNull(),

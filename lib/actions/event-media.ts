@@ -20,7 +20,7 @@ import { type RebuildOutcome, requestSiteRebuild } from "@/lib/website/rebuild";
 import { db } from "@/services/database";
 import { type SessionMedia, sessionMedia, type StudioSession, studioSessions } from "@/services/database/schema";
 
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, inArray, max, or } from "drizzle-orm";
 
 type Result = { success?: true; error?: string; ref?: string; website?: RebuildOutcome };
 
@@ -49,9 +49,27 @@ async function outdoorSession(sessionId: string): Promise<StudioSession> {
 	return session;
 }
 
-/** Deletes files nobody will record, logging rather than failing when storage doesn't answer. */
+/** Keys among these that a recorded photo uses (as its photo, thumbnail or Instagram copy). */
+async function referenced(keys: string[]): Promise<Set<string>> {
+	const rows = await db
+		.select({ key: sessionMedia.key, thumbKey: sessionMedia.thumbKey, socialKey: sessionMedia.socialKey })
+		.from(sessionMedia)
+		.where(or(inArray(sessionMedia.key, keys), inArray(sessionMedia.thumbKey, keys), inArray(sessionMedia.socialKey, keys)));
+	return new Set(rows.flatMap((row) => [row.key, row.thumbKey, row.socialKey ?? ""]).filter((key) => keys.includes(key)));
+}
+
+/**
+ * Deletes files nobody recorded: never one a photo still uses, whatever id or type the browser
+ * named. Logs rather than fails when storage doesn't answer.
+ */
 async function discard(keys: string[], scope: string) {
-	await deleteObjects(keys).catch((error) => logServerError(scope, error));
+	try {
+		const kept = await referenced(keys);
+		const orphans = keys.filter((key) => !kept.has(key));
+		if (orphans.length) await deleteObjects(orphans);
+	} catch (error) {
+		logServerError(scope, error);
+	}
 }
 
 /** Checks that a file is in storage as it was declared: there, of its type, not too big. Returns its size. */
@@ -95,6 +113,7 @@ export async function addMediaAction(sessionId: string, item: unknown): Promise<
 	const keys = { main: mediaKey(sessionId, id, "main", type), thumb: mediaKey(sessionId, id, "thumb", type), social: mediaKey(sessionId, id, "social", "image/jpeg") };
 	try {
 		const session = await outdoorSession(sessionId);
+		if ((await referenced(Object.values(keys))).size) return { error: "This photo is already in the list." };
 		let bytes: number;
 		try {
 			const sizes = await Promise.all([uploaded(keys.main, "main", type), uploaded(keys.thumb, "thumb", type), uploaded(keys.social, "social", "image/jpeg")]);
@@ -178,6 +197,8 @@ export async function reframeMediaAction(mediaId: string, change: unknown): Prom
 	try {
 		const { media, session } = await mediaWithSession(mediaId);
 		const socialKey = mediaKey(media.sessionId, parsed.data.id, "social", "image/jpeg");
+		// A copy another photo records (or this one already has) isn't a new upload: never take it over.
+		if ((await referenced([socialKey])).size) throw new Refused("This photo didn't upload as expected. Try again.");
 		let size: number;
 		try {
 			size = await uploaded(socialKey, "social", "image/jpeg");

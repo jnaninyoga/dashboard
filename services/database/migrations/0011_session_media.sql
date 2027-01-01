@@ -13,7 +13,8 @@ CREATE TABLE "session_media" (
 	"bytes" bigint NOT NULL,
 	"duration_ms" integer,
 	"created_at" timestamp DEFAULT now() NOT NULL,
-	CONSTRAINT "session_media_key_unique" UNIQUE("key")
+	CONSTRAINT "session_media_key_unique" UNIQUE("key"),
+	CONSTRAINT "session_media_social_key_unique" UNIQUE("social_key")
 );
 --> statement-breakpoint
 ALTER TABLE "session_media" ADD CONSTRAINT "session_media_session_id_studio_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."studio_sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
