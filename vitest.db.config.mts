@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 // Real server actions against a real Postgres (`pnpm test:db`). Only what
-// can't run outside Next, or would call Google, is replaced.
+// can't run outside Next, or would call Google or storage, is replaced.
 export default defineConfig({
 	resolve: {
 		alias: [
@@ -14,6 +14,7 @@ export default defineConfig({
 			{ find: "@/lib/auth/require-user", replacement: at("./tests/db/stubs/require-user.ts") },
 			{ find: "@/lib/notifications/push", replacement: at("./tests/db/stubs/push.ts") },
 			{ find: "@/services/google", replacement: at("./tests/db/stubs/google.ts") },
+			{ find: "@/lib/media/r2", replacement: at("./tests/db/stubs/r2.ts") },
 			{ find: "@", replacement: at("./") },
 		],
 	},
