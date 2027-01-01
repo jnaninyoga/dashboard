@@ -5,6 +5,8 @@ import { encodePhoto } from "@/lib/utils/photo";
 
 const MAIN_SIDE = 1600;
 const THUMB_SIDE = 600;
+/** How long an upload may go without moving before it is given up. */
+const STALL_MS = 30_000;
 
 type PhotoType = "image/webp" | "image/jpeg";
 
@@ -24,7 +26,7 @@ async function render(source: ImageBitmap, crop: Rect, width: number, height: nu
 	return encodePhoto((type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality)), format);
 }
 
-/** Instagram's 4:5 JPEG of a photo `width` × `height` px wide as stored, drawn from `source` (any size). */
+/** Instagram's 4:5 JPEG of a photo `width` × `height` px, drawn from `source` (the same photo at any size). */
 function renderSocial(source: ImageBitmap, width: number, height: number, framing: number) {
 	const crop = cropRect(width, height, INSTAGRAM_ASPECT, framing);
 	const scale = source.width / width;
@@ -49,16 +51,32 @@ export async function makePhotoFiles(file: File, framing = 0.5): Promise<{ main:
 		// Same type as the photo, so both keys end the same way on the server.
 		const thumb = await render(bitmap, whole, Math.round(width * thumbScale), Math.round(height * thumbScale), main.type === "image/webp" ? "web" : "jpeg");
 		if (thumb.type !== main.type) throw new Error("This browser can't encode the photo");
-		const social = await renderSocial(bitmap, width, height, framing);
+		// From the photo as taken: the stored 1600 px would leave a landscape's 4:5 under 1080 wide.
+		const social = await renderSocial(bitmap, bitmap.width, bitmap.height, framing);
 		return { main: main.blob, thumb: thumb.blob, social: social.blob, type: main.type, width, height };
 	} finally {
 		bitmap.close();
 	}
 }
 
-/** Instagram's 4:5 JPEG of a stored photo, with the frame where she moved it. Needs the bucket's CORS for this origin. */
+/**
+ * The address the dashboard reads a stored photo at. The public one is loaded without CORS
+ * everywhere (her own previews, every website visitor), and the browser's cache or Cloudflare's
+ * may keep that copy without the CORS header; an address of its own never meets it.
+ */
+export function editUrl(url: string): string {
+	const address = new URL(url);
+	address.searchParams.set("for", "dashboard");
+	return address.toString();
+}
+
+/**
+ * Instagram's 4:5 JPEG of a stored photo, with the frame where she moved it. Needs the bucket's CORS
+ * for this origin. Drawn from the stored 1600 px (the photo as taken is gone), so a landscape's
+ * comes out under 1080 wide, never enlarged.
+ */
 export async function makeSocialFromUrl(url: string, width: number, height: number, framing: number): Promise<Blob> {
-	const response = await fetch(url, { mode: "cors" });
+	const response = await fetch(editUrl(url), { mode: "cors" });
 	if (!response.ok) throw new Error(`The photo didn't load (${response.status})`);
 	const bitmap = await createImageBitmap(await response.blob());
 	try {
@@ -79,17 +97,37 @@ export async function asJpeg(blob: Blob): Promise<Blob> {
 	}
 }
 
-/** Uploads a file to a signed URL, reporting progress from 0 to 1. */
+/**
+ * Uploads a file to a signed URL, reporting progress from 0 to 1. One that stops moving for
+ * `STALL_MS` is given up, so a phone's stalled connection never leaves her waiting for ever.
+ */
 export function putFile(url: string, blob: Blob, onProgress?: (fraction: number) => void): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const request = new XMLHttpRequest();
+		let stall: ReturnType<typeof setTimeout> | undefined;
+		const watch = () => {
+			clearTimeout(stall);
+			stall = setTimeout(() => {
+				request.abort();
+				reject(new Error("The upload stopped moving. Check the connection, then try again."));
+			}, STALL_MS);
+		};
 		request.open("PUT", url);
 		request.setRequestHeader("Content-Type", blob.type);
 		request.upload.onprogress = (event) => {
+			watch();
 			if (event.lengthComputable) onProgress?.(event.loaded / event.total);
 		};
-		request.onload = () => (request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`Storage refused the upload (${request.status})`)));
-		request.onerror = () => reject(new Error("The connection dropped. Check it, then try again."));
+		request.onload = () => {
+			clearTimeout(stall);
+			if (request.status >= 200 && request.status < 300) resolve();
+			else reject(new Error(`Storage refused the upload (${request.status})`));
+		};
+		request.onerror = () => {
+			clearTimeout(stall);
+			reject(new Error("The connection dropped. Check it, then try again."));
+		};
+		watch();
 		request.send(blob);
 	});
 }

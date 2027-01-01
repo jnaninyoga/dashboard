@@ -23,7 +23,7 @@
 - Every server action starts with `await requireUser()`; helpers live in plain modules, never `"use server"` files; unexpected failures go through `logServerError` and return `{ error, ref }`; R2 keys never reach the browser or a log.
 - Adding, removing or reordering media rebuilds the website when the event shows there (`requestSiteRebuild`).
 - Never write to the production bucket from a developer's machine: outside the production deploy, the bucket's name must end in `-dev`.
-- The migration reaches production before the code ships. The website deploys after the dashboard.
+- The migration reaches production before the code ships. The website ships first (final review): its CSP must allow `https://media.jnaninyoga.com` before the old photo route redirects there, and it reads `media` only when present, so it works on today's data.
 
 ## Rulings made while planning (from the spec, the code and production on 2027-01-01)
 
@@ -320,4 +320,4 @@
 - [ ] **Step 1:** `SiteEvent` reads `media` when present; without it the site works as today. `photoUrl(e)` prefers the first photo's `url`.
 - [ ] **Step 2:** On the event's page, the photos after the first follow the description as a gallery in her order: `thumbUrl` in the grid with `width`/`height` set (no layout shift), `url` when opened full size, keyboard and reduced motion respected, following `DESIGN.md`. Lists and the marquee keep the cover only.
 - [ ] **Step 3:** `npm run lint`, `npm run typecheck`, `npm run build` with a `live.json` holding an event with three photos; check the page at 390 and 1280 px.
-- [ ] **Step 4:** Commit `feat(events): each outing's photos, from the dashboard`; open the PR after the dashboard's is merged and deployed.
+- [ ] **Step 4:** Commit `feat(events): each outing's photos, from the dashboard`; its PR ships before the dashboard's (final review: the live site's CSP would block covers on R2).

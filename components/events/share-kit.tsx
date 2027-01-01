@@ -10,7 +10,7 @@ import { MAX_PICKED, type MediaItem } from "@/lib/domain/events/media";
 import { type CaptionSession, DEFAULT_HASHTAGS, eventCaption } from "@/lib/domain/social/caption";
 import { INSTAGRAM_ASPECT } from "@/lib/domain/social/crop";
 import { notify } from "@/lib/feedback/notify";
-import { asJpeg, savedName,saveFiles } from "@/lib/media/browser";
+import { asJpeg, editUrl, savedName, saveFiles } from "@/lib/media/browser";
 import { cn } from "@/lib/utils/ui";
 import { captionProblem, INSTAGRAM_CAPTION_MAX } from "@/lib/validators/social";
 
@@ -58,7 +58,7 @@ export function ShareKit({ session, items, siteUrl }: { session: CaptionSession 
 				const url = network === "instagram" ? (item.socialUrl ?? item.url) : item.url;
 				const known = cache.current.get(`${network}:${url}`);
 				if (known) return known;
-				const response = await fetch(url, { mode: "cors", signal: controller.signal });
+				const response = await fetch(editUrl(url), { mode: "cors", signal: controller.signal });
 				if (!response.ok) throw new Error(`A photo didn't load (${response.status})`);
 				const blob = network === "facebook" ? await asJpeg(await response.blob()) : await response.blob();
 				cache.current.set(`${network}:${url}`, blob);

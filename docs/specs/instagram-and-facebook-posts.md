@@ -7,6 +7,10 @@ Status: approved 2026-11-19, with the owner's answers below (scope widened the s
 - Until slice 2, hashtags are the default set, and the section offers **Copy caption** and **Save photos** (the phone's share sheet, or a download): Instagram gets the 4:5 JPEGs, Facebook the website's photos as JPEG.
 - Adding several photos rebuilds the website once, at the end.
 - Locally, RustFS stands in for R2 (MinIO's images are gone); `scripts/media-bucket.ts` sets the bucket's CORS (PUT and GET from the dashboard only; GET lets her browser redraw a photo she reframes).
+- The dashboard reads a stored photo at an address of its own (`?for=dashboard`), so a copy cached without the CORS header (by her browser, or by Cloudflare for the website's visitors) never meets it.
+- Instagram's 4:5 copy is drawn from the photo as taken when she adds it (a phone's landscape gives 1080 × 1350). Reframed later, it comes from the stored 1600 px, so a landscape's is smaller (960 × 1200 for 4:3), never enlarged. The frame rounds toward wider, never under 4:5.
+- An upload that stops moving for 30 seconds is given up, with a message.
+- **Rollout, in this order** (final review): (1) the website's PR, whose CSP allows `https://media.jnaninyoga.com` before the old photo address redirects there (it reads `media` only when present, so it works on today's data); (2) the production bucket on the studio's Cloudflare account, on `media.jnaninyoga.com`, with `scripts/media-bucket.ts` run against it; (3) slice 0's storage checks on real R2: an upload from her iPhone, a wrong-size upload refused, and reframe and **Save photos** for Facebook after the website has shown the photo; (4) a recheck that production still has no `session_photos` row; (5) migration 0011 on production; (6) the five `R2_`/`MEDIA_` variables in Vercel; (7) merge and deploy the dashboard; (8) one real photo from her phone. Until (7), she keeps the single photo she has today.
 
 Two repositories are involved, as in [website-from-the-command-center.md](website-from-the-command-center.md): the dashboard (this repo) and the website (`jnaninyoga/jnaninyoga`, static on Cloudflare Pages). An outdoor session is already the event the website shows, with its French and English text, place, price, one photo, and page at `jnaninyoga.com/evenements/<slug>/`.
 
@@ -320,7 +324,7 @@ The dashboard never edits or deletes a post. It tells her, and links to each pos
 
 ### 11. Delivery order
 
-Each slice is one PR per repo it touches. Its migration reaches production before its code ships, and the dashboard deploys before the website.
+Each slice is one PR per repo it touches. Its migration reaches production before its code ships. A website change the dashboard relies on ships first (slice 1: the media address in the website's CSP); one that relies on the dashboard ships after it.
 
 0. **Spike** (section 0). Nothing merged; the outcome is written into this spec.
 1. **Photos.** R2, `session_media`, several photos with framing and order, and the move of the existing photos. `/site` sends `media`; the website gets the gallery. The share kit (**Copy caption**, **Download**) comes too. This is useful on its own, before any Meta setup.
