@@ -420,16 +420,6 @@ export type NewBookingRequest = typeof bookingRequests.$inferInsert;
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
-/** An outdoor session's photo for the website, resized in her browser, served by the public API. */
-export const sessionPhotos = pgTable("session_photos", {
-	sessionId: uuid("session_id")
-		.primaryKey()
-		.references(() => studioSessions.id, { onDelete: "cascade" }),
-	mime: text("mime").notNull(),
-	data: bytea("data").notNull(),
-	updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
-
 export const mediaKindEnum = pgEnum("media_kind", ["photo", "video"]);
 
 /**

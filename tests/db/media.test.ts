@@ -3,7 +3,7 @@ import { addMediaAction, prepareMediaUploadAction, publishMediaAction, reframeMe
 import { type MediaRole, STORAGE_BYTES } from "@/lib/domain/events/media";
 import { loadSitePayload } from "@/lib/website/site-data";
 import { db } from "@/services/database";
-import { sessionMedia, sessionPhotos, studioSessions } from "@/services/database/schema";
+import { sessionMedia, studioSessions } from "@/services/database/schema";
 
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeEach, expect, it } from "vitest";
@@ -251,9 +251,8 @@ it("the website gets each shown event's photos from R2 only, and the old photo a
 	const hidden = await outdoorSession("cache");
 	await add(hidden.id, (await upload(hidden.id)).id);
 	await db.update(studioSessions).set({ onWebsite: false }).where(eq(studioSessions.id, hidden.id));
-	// A photo saved in the database the old way is never sent again: her Photos section can't show or remove it.
-	const before = await outdoorSession("avant");
-	await db.insert(sessionPhotos).values({ sessionId: before.id, mime: "image/webp", data: Buffer.from("old photo") });
+	// Shown, with no photo: no cover, and nothing at the old photo address.
+	await outdoorSession("avant");
 
 	const payload = await loadSitePayload(new Date("2026-06-01T00:00:00Z"));
 	const bySlug = new Map(payload.events.map((event) => [event.slug, event]));
