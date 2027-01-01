@@ -1,6 +1,8 @@
 // Outdoor events: a paid extra she advertises on the website. The rules for
 // their address, their places, what makes one ready, and what the site sees.
 
+import { type MediaItem } from "@/lib/domain/events/media";
+
 import { type SiteWords, siteWords } from "./words";
 
 /** "Lever de soleil à la Palmeraie !" → "lever-de-soleil-a-la-palmeraie": the event's address on the site. */
@@ -129,12 +131,27 @@ export type SiteEvent = {
 	price: number;
 	capacity: number | null;
 	status: "published" | "cancelled";
+	/** Whether it has a cover: the first of its photos (or, until the website reads `media`, its old single photo). */
 	photo: boolean;
-	/** When the photo last changed (ms): part of its address, so a new photo is never served from an old cache. */
+	/** When the cover last changed (ms): part of its address, so a new photo is never served from an old cache. */
 	photoVersion: number | null;
 	/** What participants wrote about it, in the order she added them (lib/domain/events/words.ts). */
 	words: SiteWords[];
+	/** Its photos in her order, on R2; the first photo is the cover. */
+	media: SiteMedia[];
 };
+
+/** A photo (later, a video) as the website shows it: its public addresses and its size, never a storage key. */
+export type SiteMedia = { kind: "photo" | "video"; url: string; thumbUrl: string; width: number; height: number; durationMs?: number };
+
+const siteMedia = (item: MediaItem): SiteMedia => ({
+	kind: item.kind,
+	url: item.url,
+	thumbUrl: item.thumbUrl,
+	width: item.width,
+	height: item.height,
+	...(item.durationMs === null ? {} : { durationMs: item.durationMs }),
+});
 
 type SessionRow = Listing & {
 	id: string;
@@ -147,7 +164,6 @@ type SessionRow = Listing & {
 	price: string | null;
 	capacity: number | null;
 	publishedAt: Date | null;
-	photoUpdatedAt: Date | null;
 };
 
 const orNull = (text: string | null) => (text?.trim() ? text.trim() : null);
@@ -157,11 +173,19 @@ const orNull = (text: string | null) => (text?.trim() ? text.trim() : null);
  * cancelled ones it showed (their page stays). Never one switched off or not
  * written yet.
  */
-export function siteEvents(rows: SessionRow[], words: ReadonlyMap<string, Parameters<typeof siteWords>[0]> = new Map()): SiteEvent[] {
+export function siteEvents(
+	rows: SessionRow[],
+	words: ReadonlyMap<string, Parameters<typeof siteWords>[0]> = new Map(),
+	media: ReadonlyMap<string, MediaItem[]> = new Map(),
+): SiteEvent[] {
 	return rows
 		.filter((s) => isListed(s) && (s.status === "scheduled" || s.publishedAt !== null))
 		.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
-		.map((s) => ({
+		.map((s) => {
+			const items = [...(media.get(s.id) ?? [])].sort((a, b) => a.position - b.position);
+			const cover = items.find((item) => item.kind === "photo");
+			const coverVersion = cover ? cover.createdAt.getTime() : null;
+			return {
 			slug: s.slug!,
 			title: { fr: s.title, en: orNull(s.titleEn) },
 			description: { fr: s.descriptionFr!.trim(), en: orNull(s.descriptionEn) },
@@ -173,8 +197,10 @@ export function siteEvents(rows: SessionRow[], words: ReadonlyMap<string, Parame
 			price: Number(s.price ?? 0),
 			capacity: s.capacity,
 			status: s.status === "cancelled" ? ("cancelled" as const) : ("published" as const),
-			photo: s.photoUpdatedAt !== null,
-			photoVersion: s.photoUpdatedAt ? s.photoUpdatedAt.getTime() : null,
+			photo: coverVersion !== null,
+			photoVersion: coverVersion,
 			words: siteWords(words.get(s.id) ?? []),
-		}));
+			media: items.map(siteMedia),
+		};
+		});
 }

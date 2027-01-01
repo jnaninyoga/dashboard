@@ -3,6 +3,7 @@ import { type StandardLegalLabel } from "@/lib/types/b2b";
 import { relations, sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	bigint,
 	boolean,
 	check,
 	customType,
@@ -14,6 +15,7 @@ import {
 	pgEnum,
 	pgTable,
 	primaryKey,
+	real,
 	text,
 	timestamp,
 	unique,
@@ -427,6 +429,36 @@ export const sessionPhotos = pgTable("session_photos", {
 	data: bytea("data").notNull(),
 	updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const mediaKindEnum = pgEnum("media_kind", ["photo", "video"]);
+
+/**
+ * An outdoor session's photos and videos, in her order (slice 1: photos). The files live on R2
+ * (`lib/media/r2.ts`) under `events/<session>/`; the first photo is the cover the website and
+ * Instagram lead with. `bytes` counts all of an item's files, for the storage line.
+ */
+export const sessionMedia = pgTable(
+	"session_media",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		sessionId: uuid("session_id")
+			.notNull()
+			.references(() => studioSessions.id, { onDelete: "cascade" }),
+		kind: mediaKindEnum("kind").notNull(),
+		position: integer("position").notNull(),
+		key: text("key").notNull().unique(),
+		thumbKey: text("thumb_key").notNull(),
+		socialKey: text("social_key").unique(),
+		framing: real("framing").notNull().default(0.5),
+		width: integer("width").notNull(),
+		height: integer("height").notNull(),
+		bytes: bigint("bytes", { mode: "number" }).notNull(),
+		durationMs: integer("duration_ms"),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [index("session_media_session_idx").on(t.sessionId, t.position)],
+);
+export type SessionMedia = typeof sessionMedia.$inferSelect;
 
 /**
  * What participants wrote about an outdoor session (a few lines, a poem, a page of a

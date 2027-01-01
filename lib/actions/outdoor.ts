@@ -3,15 +3,17 @@
 import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth/require-user";
+import { type MediaItem } from "@/lib/domain/events/media";
 import { canTake, capacityProblem, eventProblems, isListed, type Places, places, slugify, uniqueSlug } from "@/lib/domain/events/rules";
 import { logServerError } from "@/lib/errors/server";
 import { checkOutdoorSession } from "@/lib/events/calendar-sync";
+import { mediaBySession, storageUsed } from "@/lib/events/media";
 import { confirmedPeople, lockSession, wordsBySession, type WordsItem } from "@/lib/events/store";
 import { fromStudioTime, STUDIO_TIME_ZONE } from "@/lib/utils/time";
 import { eventSchema, reservationSchema } from "@/lib/validators/event";
 import { type RebuildOutcome, requestSiteRebuild } from "@/lib/website/rebuild";
 import { db } from "@/services/database";
-import { attendanceLedger, type BookingRequest, bookingRequests, sessionPhotos, type StudioSession, studioSessions } from "@/services/database/schema";
+import { attendanceLedger, type BookingRequest, bookingRequests, type StudioSession, studioSessions } from "@/services/database/schema";
 import { cancelStudioEvent, createStudioEvent, getEventById, getValidAccessToken, googleErrorMessage, updateStudioEvent } from "@/services/google";
 
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
@@ -19,17 +21,19 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 type Result = { success?: true; error?: string; ref?: string; website?: RebuildOutcome };
 
 /**
- * An outdoor session with what its page shows: its places, its photo, who's
+ * An outdoor session with what its page shows: its places, its photos, who's
  * coming, and whether her Google Calendar still has it.
  */
 export type OutdoorSession = StudioSession & {
 	places: Places;
-	hasPhoto: boolean;
-	photoVersion: number | null;
 	reservations: BookingRequest[];
 	calendar: "ok" | "missing" | "unknown";
 	/** What participants wrote about it, oldest first, without their photos' bytes. */
 	words: WordsItem[];
+	/** Its photos in her order (the first is the cover). */
+	media: MediaItem[];
+	/** Bytes stored for every session's photos, for the storage line. */
+	storageUsed: number;
 };
 
 class Refused extends Error {}
@@ -54,22 +58,23 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 			.from(studioSessions)
 			.where(and(eq(studioSessions.googleEventId, googleEventId), eq(studioSessions.type, "outdoor")));
 		if (!row) return { data: null };
-		const [{ row: session, calendar }, reservations, people, [photo], words] = await Promise.all([
+		const [{ row: session, calendar }, reservations, people, words, media, used] = await Promise.all([
 			checkOutdoorSession(user.id, row),
 			db.select().from(bookingRequests).where(eq(bookingRequests.sessionId, row.id)).orderBy(desc(bookingRequests.createdAt)),
 			confirmedPeople(row.id),
-			db.select({ updatedAt: sessionPhotos.updatedAt }).from(sessionPhotos).where(eq(sessionPhotos.sessionId, row.id)),
 			wordsBySession([row.id]),
+			mediaBySession([row.id]),
+			storageUsed(),
 		]);
 		return {
 			data: {
 				...session,
 				calendar,
 				places: places(session.capacity, people),
-				hasPhoto: !!photo,
-				photoVersion: photo ? photo.updatedAt.getTime() : null,
 				reservations,
 				words: words.get(row.id) ?? [],
+				media: media.get(row.id) ?? [],
+				storageUsed: used,
 			},
 		};
 	} catch (error) {
@@ -232,31 +237,6 @@ export async function restoreOutdoorEventAction(sessionId: string): Promise<Resu
 		}
 		if (error instanceof Refused) return { error: error.message };
 		return { error: "Couldn't put the session back in your calendar", ref: logServerError("Restoring an outdoor session to Google Calendar", error) };
-	}
-}
-
-const PHOTO_TYPES = ["image/webp", "image/jpeg", "image/png"];
-const MAX_PHOTO = 1_500_000;
-
-/** Saves the session's photo for the website (already resized in her browser). */
-export async function uploadOutdoorPhotoAction(sessionId: string, form: FormData): Promise<Result> {
-	await requireUser();
-	const file = form.get("photo");
-	if (!(file instanceof File) || !file.size) return { error: "Choose a photo." };
-	if (!PHOTO_TYPES.includes(file.type)) return { error: "A photo in JPEG, PNG or WebP." };
-	if (file.size > MAX_PHOTO) return { error: "This photo is too big, even resized. Try another." };
-	try {
-		const [session] = await db.select().from(studioSessions).where(eq(studioSessions.id, sessionId));
-		if (!session) return { error: "This session no longer exists." };
-		const data = Buffer.from(await file.arrayBuffer());
-		await db
-			.insert(sessionPhotos)
-			.values({ sessionId, mime: file.type, data, updatedAt: new Date() })
-			.onConflictDoUpdate({ target: sessionPhotos.sessionId, set: { mime: file.type, data, updatedAt: new Date() } });
-		refresh(session.googleEventId);
-		return { success: true, website: isListed(session) ? await requestSiteRebuild("a session's photo") : undefined };
-	} catch (error) {
-		return { error: "Couldn't save the photo", ref: logServerError("Saving a session photo", error) };
 	}
 }
 

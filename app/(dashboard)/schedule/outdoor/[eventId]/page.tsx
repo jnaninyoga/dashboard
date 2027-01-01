@@ -3,14 +3,15 @@ import { notFound } from "next/navigation";
 
 import { CancelOutdoor } from "@/components/events/event-actions";
 import { EventForm } from "@/components/events/event-form";
-import { EventPhoto } from "@/components/events/event-photo";
+import { EventMedia } from "@/components/events/event-media";
 import { EventStatus } from "@/components/events/event-status";
 import { NotInCalendarNotice } from "@/components/events/not-in-calendar";
 import { ParticipantWords } from "@/components/events/participant-words";
 import { Reservations } from "@/components/events/reservations";
+import { ShareKit } from "@/components/events/share-kit";
 import { getOutdoorSession } from "@/lib/actions/outdoor";
 import { eventFormValues } from "@/lib/domain/events/form";
-import { BOOKING_CLOSES_HOURS, bookingClosesAt, eventPhase } from "@/lib/domain/events/rules";
+import { BOOKING_CLOSES_HOURS, bookingClosesAt, eventPhase, isListed } from "@/lib/domain/events/rules";
 import { STUDIO_TIME_ZONE, studioDateString, weekOf } from "@/lib/utils/time";
 
 import { ArrowLeft, ExportSquare } from "iconsax-reactjs";
@@ -22,7 +23,7 @@ const closingTime = new Intl.DateTimeFormat("en-GB", { timeZone: STUDIO_TIME_ZON
 
 /**
  * An outdoor session, which is also its event on the website: who's coming,
- * the session and its website part in one form, its photo, and afterwards
+ * the session and its website part in one form, its photos, and afterwards
  * what participants wrote about it.
  */
 export default async function OutdoorSessionPage({ params }: { params: Promise<{ eventId: string }> }) {
@@ -79,13 +80,27 @@ export default async function OutdoorSessionPage({ params }: { params: Promise<{
 
 			<Reservations sessionId={session.id} reservations={session.reservations} places={session.places} cancelled={cancelled} />
 
-			<div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-				<EventForm sessionId={session.id} initial={eventFormValues(session)} cancelled={cancelled} />
-				<section className="grid gap-3 xl:sticky xl:top-20">
-					<h2 className="font-heading text-lg font-semibold">Photo for the website</h2>
-					<EventPhoto sessionId={session.id} src={session.hasPhoto ? `/schedule/outdoor/${session.googleEventId}/photo?v=${session.photoVersion}` : null} />
-				</section>
-			</div>
+			<EventForm sessionId={session.id} initial={eventFormValues(session)} cancelled={cancelled} />
+
+			<EventMedia sessionId={session.id} items={session.media} storageUsed={session.storageUsed} cancelled={cancelled} />
+
+			<ShareKit
+				session={{
+					title: session.title,
+					titleEn: session.titleEn,
+					descriptionFr: session.descriptionFr ?? "",
+					descriptionEn: session.descriptionEn,
+					startsAt: session.startsAt,
+					endsAt: session.endsAt,
+					placeName: session.placeName ?? "",
+					price: Number(session.price ?? 0),
+					capacity: session.capacity,
+					slug: session.slug ?? "",
+					listed: isListed(session) && !cancelled,
+				}}
+				items={session.media}
+				siteUrl={WEBSITE}
+			/>
 
 			<ParticipantWords sessionId={session.id} googleEventId={session.googleEventId} words={session.words} cancelled={cancelled} />
 		</>
