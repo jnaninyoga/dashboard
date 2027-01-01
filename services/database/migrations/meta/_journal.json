@@ -85,6 +85,13 @@
       "when": 1798799796272,
       "tag": "0011_session_media",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798817131485,
+      "tag": "0012_drop_session_photos",
+      "breakpoints": true
     }
   ]
 }
