@@ -8,9 +8,10 @@ import { EventStatus } from "@/components/events/event-status";
 import { NotInCalendarNotice } from "@/components/events/not-in-calendar";
 import { ParticipantWords } from "@/components/events/participant-words";
 import { Reservations } from "@/components/events/reservations";
+import { ShareKit } from "@/components/events/share-kit";
 import { getOutdoorSession } from "@/lib/actions/outdoor";
 import { eventFormValues } from "@/lib/domain/events/form";
-import { BOOKING_CLOSES_HOURS, bookingClosesAt, eventPhase } from "@/lib/domain/events/rules";
+import { BOOKING_CLOSES_HOURS, bookingClosesAt, eventPhase, isListed } from "@/lib/domain/events/rules";
 import { STUDIO_TIME_ZONE, studioDateString, weekOf } from "@/lib/utils/time";
 
 import { ArrowLeft, ExportSquare } from "iconsax-reactjs";
@@ -82,6 +83,24 @@ export default async function OutdoorSessionPage({ params }: { params: Promise<{
 			<EventForm sessionId={session.id} initial={eventFormValues(session)} cancelled={cancelled} />
 
 			<EventMedia sessionId={session.id} items={session.media} storageUsed={session.storageUsed} cancelled={cancelled} />
+
+			<ShareKit
+				session={{
+					title: session.title,
+					titleEn: session.titleEn,
+					descriptionFr: session.descriptionFr ?? "",
+					descriptionEn: session.descriptionEn,
+					startsAt: session.startsAt,
+					endsAt: session.endsAt,
+					placeName: session.placeName ?? "",
+					price: Number(session.price ?? 0),
+					capacity: session.capacity,
+					slug: session.slug ?? "",
+					listed: isListed(session) && !cancelled,
+				}}
+				items={session.media}
+				siteUrl={WEBSITE}
+			/>
 
 			<ParticipantWords sessionId={session.id} googleEventId={session.googleEventId} words={session.words} cancelled={cancelled} />
 		</>

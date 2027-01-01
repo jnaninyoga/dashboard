@@ -68,6 +68,17 @@ export async function makeSocialFromUrl(url: string, width: number, height: numb
 	}
 }
 
+/** A stored photo as a JPEG, for places that may not take WebP (Facebook's composer). A JPEG comes back as it is. */
+export async function asJpeg(blob: Blob): Promise<Blob> {
+	if (blob.type === "image/jpeg") return blob;
+	const bitmap = await createImageBitmap(blob);
+	try {
+		return (await render(bitmap, { x: 0, y: 0, width: bitmap.width, height: bitmap.height }, bitmap.width, bitmap.height, "jpeg")).blob;
+	} finally {
+		bitmap.close();
+	}
+}
+
 /** Uploads a file to a signed URL, reporting progress from 0 to 1. */
 export function putFile(url: string, blob: Blob, onProgress?: (fraction: number) => void): Promise<void> {
 	return new Promise((resolve, reject) => {
