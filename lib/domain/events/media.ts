@@ -54,3 +54,19 @@ export function storageLine(usedBytes: number): { text: string; level: "ok" | "w
 	const level = usedBytes >= STORAGE_BYTES ? "full" : usedBytes >= STORAGE_WARN_BYTES ? "warn" : "ok";
 	return { text: `${amount(usedBytes)} of ${amount(STORAGE_BYTES)} used`, level };
 }
+
+/** One of a session's photos as the dashboard shows it: public addresses, never storage keys. */
+export type MediaItem = {
+	id: string;
+	kind: "photo" | "video";
+	position: number;
+	url: string;
+	thumbUrl: string;
+	socialUrl: string | null;
+	framing: number;
+	width: number;
+	height: number;
+	bytes: number;
+	durationMs: number | null;
+	createdAt: Date;
+};
