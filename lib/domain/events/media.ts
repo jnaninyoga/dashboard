@@ -46,8 +46,9 @@ export function keyRole(key: string, sessionId: string): MediaRole | null {
 	return match[2] === "-thumb" ? "thumb" : match[2] === "-social" ? "social" : "main";
 }
 
+// Rounded up below a gigabyte, so something stored never reads "0 MB".
 const amount = (bytes: number) =>
-	bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(1))} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+	bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(1))} GB` : `${Math.ceil(bytes / 1024 ** 2)} MB`;
 
 /** "1.2 GB of 10 GB used", and whether to warn her or stop adding. */
 export function storageLine(usedBytes: number): { text: string; level: "ok" | "warn" | "full" } {
@@ -70,3 +71,10 @@ export type MediaItem = {
 	durationMs: number | null;
 	createdAt: Date;
 };
+
+/** "Landscape · 0.9 MB": what she needs to tell her photos apart. */
+export function photoDetails(width: number, height: number, bytes: number): string {
+	const shape = Math.abs(width / height - 1) < 0.02 ? "Square" : width > height ? "Landscape" : "Portrait";
+	const size = bytes < 100 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+	return `${shape} · ${size}`;
+}

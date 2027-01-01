@@ -1,6 +1,12 @@
 # Design: post an outdoor session, with its photos and videos, to the website, Instagram and Facebook
 
-Status: approved 2026-11-19, with the owner's answers below (scope widened the same day to several photos and videos). Nothing is built.
+Status: approved 2026-11-19, with the owner's answers below (scope widened the same day to several photos and videos). Slice 1 (photos) built 2027-01-01 ([plan](../superpowers/plans/2027-01-01-event-media.md)); slices 0 and 2–5 are not. Slice 1's calls, against what follows:
+
+- No move script: production had no outdoor session and no photo on 2027-01-01. The old photo address sends the website to the R2 cover, and still serves a photo saved before.
+- The caption's wording follows the website exactly ("Samedi 27 juin, 8h – 10h", "350 Dh"), not the "·" and "8am" of the example in section 5.
+- Until slice 2, hashtags are the default set, and the section offers **Copy caption** and **Save photos** (the phone's share sheet, or a download): Instagram gets the 4:5 JPEGs, Facebook the website's photos as JPEG.
+- Adding several photos rebuilds the website once, at the end.
+- Locally, RustFS stands in for R2 (MinIO's images are gone); `scripts/media-bucket.ts` sets the bucket's CORS (PUT and GET from the dashboard only; GET lets her browser redraw a photo she reframes).
 
 Two repositories are involved, as in [website-from-the-command-center.md](website-from-the-command-center.md): the dashboard (this repo) and the website (`jnaninyoga/jnaninyoga`, static on Cloudflare Pages). An outdoor session is already the event the website shows, with its French and English text, place, price, one photo, and page at `jnaninyoga.com/evenements/<slug>/`.
 

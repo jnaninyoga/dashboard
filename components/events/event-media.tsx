@@ -10,7 +10,7 @@ import { RowActionsTrigger } from "@/components/row-actions-trigger";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { addMediaAction, prepareMediaUploadAction, publishMediaAction, removeMediaAction, reorderMediaAction } from "@/lib/actions/event-media";
-import { type MediaItem, storageLine } from "@/lib/domain/events/media";
+import { type MediaItem, photoDetails, storageLine } from "@/lib/domain/events/media";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
 import { notifyWebsite } from "@/lib/feedback/website";
 import { makePhotoFiles, putFile } from "@/lib/media/browser";
@@ -20,8 +20,6 @@ import { ArrowDown, ArrowUp, Crop, Gallery, GalleryAdd, Refresh, Trash } from "i
 import { MotionConfig, Reorder, useDragControls } from "motion/react";
 
 type Adding = { index: number; total: number; progress: number };
-
-const megabytes = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
 const sameOrder = (a: MediaItem[], b: MediaItem[]) => a.length === b.length && a.every((item, i) => item.id === b[i].id);
 
@@ -267,13 +265,11 @@ function MediaRow({
 			{/* eslint-disable-next-line @next/next/no-img-element -- her own photo, from storage */}
 			<img src={item.thumbUrl} alt="" width={72} height={72} draggable={false} className="size-16 shrink-0 rounded-xl bg-muted object-cover sm:size-18" />
 			<div className="min-w-0 flex-1">
-				<p className="flex items-center gap-2 font-medium text-foreground">
-					{label}
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-foreground">
+					<span>{label}</span>
 					{index === 0 ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Website & Instagram</span> : null}
 				</p>
-				<p className="text-sm text-muted-foreground">
-					{item.width} × {item.height} · {megabytes(item.bytes)}
-				</p>
+				<p className="text-sm text-muted-foreground">{photoDetails(item.width, item.height, item.bytes)}</p>
 			</div>
 			{cancelled ? null : (
 				<DropdownMenu>

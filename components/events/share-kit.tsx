@@ -117,9 +117,9 @@ export function ShareKit({ session, items, siteUrl }: { session: CaptionSession 
 							<ToggleGroupItem
 								key={n}
 								value={n}
-								className="h-9 gap-2 rounded-xl px-3 text-sm font-medium data-[state=off]:text-secondary-foreground hover:data-[state=off]:bg-background data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+								className="h-9 gap-1.5 rounded-xl px-2.5 text-sm font-medium data-[state=off]:text-secondary-foreground hover:data-[state=off]:bg-background data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
 							>
-								{n === "instagram" ? <Instagram size={16} /> : <Facebook size={16} />}
+								{n === "instagram" ? <Instagram size={16} className="max-[359px]:hidden" /> : <Facebook size={16} className="max-[359px]:hidden" />}
 								{n === "instagram" ? "Instagram" : "Facebook"}
 							</ToggleGroupItem>
 						))}
@@ -191,7 +191,7 @@ export function ShareKit({ session, items, siteUrl }: { session: CaptionSession 
 								value={caption}
 								onChange={(event) => setEdits((e) => ({ ...e, [network]: event.target.value }))}
 								rows={12}
-								className="min-h-48 rounded-2xl text-[15px] leading-relaxed"
+								className="max-h-112 min-h-48 rounded-2xl text-[15px] leading-relaxed"
 								aria-describedby={`${captionId}-note`}
 							/>
 							<div id={`${captionId}-note`} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-sm">
@@ -206,7 +206,7 @@ export function ShareKit({ session, items, siteUrl }: { session: CaptionSession 
 
 						<div className="grid gap-3 border-t border-border/60 pt-4 sm:flex sm:items-center sm:justify-between">
 							<p className="text-sm text-muted-foreground">Copy the caption and save the photos, then post them from {network === "instagram" ? "Instagram" : "Facebook"}.</p>
-							<div className="grid grid-cols-2 gap-2 sm:flex">
+							<div className="grid gap-2 min-[380px]:grid-cols-2 sm:flex">
 								<Button type="button" variant="outline" onClick={() => void copy()} className="h-11 rounded-xl">
 									<Copy size={18} />
 									Copy caption
