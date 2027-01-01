@@ -175,7 +175,6 @@ describe("siteEvents", () => {
 		status: "scheduled" as "scheduled" | "cancelled",
 		onWebsite: true,
 		publishedAt: new Date("2026-06-01T00:00:00Z") as Date | null,
-		photoUpdatedAt: null as Date | null,
 	};
 
 	it("shows outdoor sessions on the website, and cancelled ones it showed; soonest first", () => {
@@ -195,7 +194,7 @@ describe("siteEvents", () => {
 	});
 
 	it("gives the site what it needs, in both languages, with numbers", () => {
-		const [event] = siteEvents([{ ...base, titleEn: "Sunrise", photoUpdatedAt: new Date("2026-06-02T10:00:00Z") }]);
+		const [event] = siteEvents([{ ...base, titleEn: "Sunrise" }]);
 		expect(event).toEqual({
 			slug: "a",
 			title: { fr: "A", en: "Sunrise" },
@@ -208,8 +207,8 @@ describe("siteEvents", () => {
 			price: 250,
 			capacity: 12,
 			status: "published",
-			photo: true,
-			photoVersion: Date.parse("2026-06-02T10:00:00Z"),
+			photo: false,
+			photoVersion: null,
 			words: [],
 			media: [],
 		});
@@ -239,9 +238,9 @@ describe("siteEvents", () => {
 		]);
 	});
 
-	it("makes the first photo the cover, over the old single photo", () => {
+	it("makes the first photo the cover", () => {
 		const media = new Map([["s1", [photo("p1", 0, "2026-06-04T10:00:00Z")]]]);
-		const [event] = siteEvents([{ ...base, photoUpdatedAt: new Date("2026-06-02T10:00:00Z") }], new Map(), media);
+		const [event] = siteEvents([base], new Map(), media);
 		expect(event).toMatchObject({ photo: true, photoVersion: Date.parse("2026-06-04T10:00:00Z") });
 	});
 

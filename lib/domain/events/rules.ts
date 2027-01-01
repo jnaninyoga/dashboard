@@ -164,7 +164,6 @@ type SessionRow = Listing & {
 	price: string | null;
 	capacity: number | null;
 	publishedAt: Date | null;
-	photoUpdatedAt: Date | null;
 };
 
 const orNull = (text: string | null) => (text?.trim() ? text.trim() : null);
@@ -185,7 +184,7 @@ export function siteEvents(
 		.map((s) => {
 			const items = [...(media.get(s.id) ?? [])].sort((a, b) => a.position - b.position);
 			const cover = items.find((item) => item.kind === "photo");
-			const coverVersion = cover ? cover.createdAt.getTime() : s.photoUpdatedAt ? s.photoUpdatedAt.getTime() : null;
+			const coverVersion = cover ? cover.createdAt.getTime() : null;
 			return {
 			slug: s.slug!,
 			title: { fr: s.title, en: orNull(s.titleEn) },

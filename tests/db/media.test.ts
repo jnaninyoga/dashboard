@@ -243,7 +243,7 @@ it("reframing can't take, or delete, another photo's 4:5 copy", async () => {
 
 const askPhoto = (slug: string) => photoRoute(new Request(`http://dash.test/api/public/v1/events/${slug}/photo`), { params: Promise.resolve({ slug }) });
 
-it("the website gets each shown event's photos, and the old photo address sends it to the cover", async () => {
+it("the website gets each shown event's photos from R2 only, and the old photo address sends it to the cover", async () => {
 	const shown = await outdoorSession("lever");
 	const { id } = await upload(shown.id);
 	await add(shown.id, id);
@@ -251,6 +251,7 @@ it("the website gets each shown event's photos, and the old photo address sends 
 	const hidden = await outdoorSession("cache");
 	await add(hidden.id, (await upload(hidden.id)).id);
 	await db.update(studioSessions).set({ onWebsite: false }).where(eq(studioSessions.id, hidden.id));
+	// A photo saved in the database the old way is never sent again: her Photos section can't show or remove it.
 	const before = await outdoorSession("avant");
 	await db.insert(sessionPhotos).values({ sessionId: before.id, mime: "image/webp", data: Buffer.from("old photo") });
 
@@ -259,16 +260,14 @@ it("the website gets each shown event's photos, and the old photo address sends 
 	expect(bySlug.get("lever")?.media.map((m) => m.url)).toEqual([`https://media.test/events/${shown.id}/${id}.webp`, expect.stringMatching(/\.webp$/)]);
 	expect(bySlug.get("lever")).toMatchObject({ photo: true });
 	expect(bySlug.has("cache")).toBe(false);
-	expect(bySlug.get("avant")).toMatchObject({ photo: true, media: [] });
+	expect(bySlug.get("avant")).toMatchObject({ photo: false, photoVersion: null, media: [] });
 	expect(JSON.stringify(payload)).not.toContain("-social.jpg");
 
 	const cover = await askPhoto("lever");
 	expect(cover.status).toBe(302);
 	expect(cover.headers.get("location")).toBe(`https://media.test/events/${shown.id}/${id}.webp`);
 	expect((await askPhoto("cache")).status).toBe(404);
-	const old = await askPhoto("avant");
-	expect(old.status).toBe(200);
-	expect(await old.text()).toBe("old photo");
+	expect((await askPhoto("avant")).status).toBe(404);
 });
 
 it("a batch of photos rebuilds the website once, at the end, and only when it shows the event", async () => {

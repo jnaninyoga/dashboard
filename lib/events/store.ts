@@ -5,7 +5,7 @@ import { type MediaItem } from "@/lib/domain/events/media";
 import { isListed, type Places,places } from "@/lib/domain/events/rules";
 import { mediaBySession } from "@/lib/events/media";
 import { db } from "@/services/database";
-import { bookingRequests, participantWords, sessionPhotos, studioSessions } from "@/services/database/schema";
+import { bookingRequests, participantWords, studioSessions } from "@/services/database/schema";
 
 import { and, asc, eq, inArray, isNotNull, or, sum } from "drizzle-orm";
 
@@ -59,13 +59,8 @@ export async function placesBySlug(slugs: string[]): Promise<Record<string, Plac
 	return Object.fromEntries(rows.map((r) => [r.slug!, places(r.capacity, people.get(r.id) ?? 0)]));
 }
 
-/**
- * An event's cover, for sessions the website shows (on it, or cancelled after it showed them): its
- * first photo on R2 when it has one, else the single photo it had before (until slice 5 drops it).
- */
-export async function publicPhotoBySlug(
-	slug: string,
-): Promise<{ cover: MediaItem } | { cover: null; mime: string; data: Buffer; updatedAt: Date } | null> {
+/** An event's cover, its first photo on R2, for sessions the website shows (on it, or cancelled after it showed them). */
+export async function publicCoverBySlug(slug: string): Promise<MediaItem | null> {
 	const [session] = await db
 		.select()
 		.from(studioSessions)
@@ -77,23 +72,12 @@ export async function publicPhotoBySlug(
 			),
 		);
 	if (!session || !isListed(session)) return null;
-	const cover = (await mediaBySession([session.id])).get(session.id)?.find((item) => item.kind === "photo");
-	if (cover) return { cover };
-	const [photo] = await db
-		.select({ mime: sessionPhotos.mime, data: sessionPhotos.data, updatedAt: sessionPhotos.updatedAt })
-		.from(sessionPhotos)
-		.where(eq(sessionPhotos.sessionId, session.id));
-	return photo ? { cover: null, ...photo } : null;
+	return (await mediaBySession([session.id])).get(session.id)?.find((item) => item.kind === "photo") ?? null;
 }
 
-/** Every outdoor session with when its photo changed, for the website's data. */
+/** Every outdoor session, for the website's data. */
 export async function outdoorSessionsForSite() {
-	const rows = await db
-		.select({ session: studioSessions, photoUpdatedAt: sessionPhotos.updatedAt })
-		.from(studioSessions)
-		.leftJoin(sessionPhotos, eq(sessionPhotos.sessionId, studioSessions.id))
-		.where(eq(studioSessions.type, "outdoor"));
-	return rows.map(({ session, photoUpdatedAt }) => ({ ...session, photoUpdatedAt }));
+	return db.select().from(studioSessions).where(eq(studioSessions.type, "outdoor"));
 }
 
 /** Participants' words, as lists and the website read them: everything but the photo's bytes. */

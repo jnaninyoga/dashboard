@@ -2,7 +2,7 @@
 
 Status: approved 2026-11-19, with the owner's answers below (scope widened the same day to several photos and videos). Slice 1 (photos) built 2027-01-01 ([plan](../superpowers/plans/2027-01-01-event-media.md)); slices 0 and 2–5 are not. Slice 1's calls, against what follows:
 
-- No move script: production had no outdoor session and no photo on 2027-01-01. The old photo address sends the website to the R2 cover, and still serves a photo saved before.
+- No move script: production had no outdoor session and no photo on 2027-01-01. The old photo address only sends the website to the R2 cover; a photo saved in the database the old way is never shown again (owner's call, 2027-01-01: photos don't live in the 500 MB database), and the table is dropped right after slice 1 deploys.
 - The caption's wording follows the website exactly ("Samedi 27 juin, 8h – 10h", "350 Dh"), not the "·" and "8am" of the example in section 5.
 - Until slice 2, hashtags are the default set, and the section offers **Copy caption** and **Save photos** (the phone's share sheet, or a download): Instagram gets the 4:5 JPEGs, Facebook the website's photos as JPEG.
 - Adding several photos rebuilds the website once, at the end.
@@ -10,7 +10,7 @@ Status: approved 2026-11-19, with the owner's answers below (scope widened the s
 - The dashboard reads a stored photo at an address of its own (`?for=dashboard`), so a copy cached without the CORS header (by her browser, or by Cloudflare for the website's visitors) never meets it.
 - Instagram's 4:5 copy is drawn from the photo as taken when she adds it (a phone's landscape gives 1080 × 1350). Reframed later, it comes from the stored 1600 px, so a landscape's is smaller (960 × 1200 for 4:3), never enlarged. The frame rounds toward wider, never under 4:5.
 - An upload that stops moving for 30 seconds is given up, with a message.
-- **Rollout, in this order** (final review): (1) the website's PR, whose CSP allows `https://media.jnaninyoga.com` before the old photo address redirects there (it reads `media` only when present, so it works on today's data); (2) the production bucket `events-media` (created 2027-01-01) on the studio's Cloudflare account, public on the custom domain `media.jnaninyoga.com`, with its CORS rule pasted in its settings (AGENTS.md) and an Object Read & Write token for it alone; (3) slice 0's storage checks on real R2: an upload from her iPhone, a wrong-size upload refused, and reframe and **Save photos** for Facebook after the website has shown the photo; (4) a recheck that production still has no `session_photos` row; (5) migration 0011 on production; (6) the five `R2_`/`MEDIA_` variables in Vercel; (7) merge and deploy the dashboard; (8) one real photo from her phone. Until (7), she keeps the single photo she has today.
+- **Rollout, in this order** (final review): (1) the website's PR, whose CSP allows `https://media.jnaninyoga.com` before the old photo address redirects there (it reads `media` only when present, so it works on today's data); (2) the production bucket `events-media` (created 2027-01-01) on the studio's Cloudflare account, public on the custom domain `media.jnaninyoga.com`, with its CORS rule pasted in its settings (AGENTS.md) and an Object Read & Write token for it alone; (3) slice 0's storage checks on real R2: an upload from her iPhone, a wrong-size upload refused, and reframe and **Save photos** for Facebook after the website has shown the photo; (4) a recheck that production still has no `session_photos` row (one would no longer show, and her Photos section can't see it); (5) migration 0011 on production; (6) the five `R2_`/`MEDIA_` variables in Vercel; (7) merge and deploy the dashboard; (8) one real photo from her phone; (9) the migration dropping `session_photos` on production, then its PR. Until (7), she keeps the single photo she has today.
 
 Two repositories are involved, as in [website-from-the-command-center.md](website-from-the-command-center.md): the dashboard (this repo) and the website (`jnaninyoga/jnaninyoga`, static on Cloudflare Pages). An outdoor session is already the event the website shows, with its French and English text, place, price, one photo, and page at `jnaninyoga.com/evenements/<slug>/`.
 
@@ -143,6 +143,8 @@ The upload helpers live in a plain module (`lib/media/r2.ts`, signing with `aws4
 1. Slice 1 copies each `session_photos` row to R2 as the first `session_media` item (a script run by the owner, idempotent). From then on the dashboard writes only `session_media`.
 2. `GET /site` sends the event's media (below) and keeps `photo` and `photoVersion` meaning "has a cover", now pointing at R2. The old route `/api/public/v1/events/<slug>/photo` keeps answering from `session_photos` until the website PR that reads `media` is live.
 3. A later PR drops the old route and `session_photos`.
+
+As built (2027-01-01): production had no photo to move, so there is no script, and slice 1 stops reading `session_photos` too. The old route only redirects to the R2 cover, and the table is dropped right after slice 1 deploys.
 
 **`GET /site`** adds to each event:
 
@@ -331,7 +333,7 @@ Each slice is one PR per repo it touches. Its migration reaches production befor
 2. **Connection.** `services/meta/`, `social_connection` with encryption, Settings → Instagram & Facebook with hashtags, the OAuth routes, and the daily check.
 3. **Posting photos.** `social_posts`, the actions, the section's states, retries, and the reminders when a posted session changes: photo posts and carousels on Instagram, photo posts on Facebook.
 4. **Videos.** Video upload with its poster and warnings, videos in the website gallery with the fallback, Reels and carousel videos on Instagram, and video posts on Facebook.
-5. **Clean-up.** Drop the old photo route and `session_photos`, once the website reads `media`.
+5. **Clean-up.** Drop the old photo route once nothing links to it (`session_photos` goes right after slice 1 deploys).
 
 ### 12. Verifying it
 
