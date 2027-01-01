@@ -7,6 +7,7 @@ import { canTake, capacityProblem, eventProblems, isListed, type Places, places,
 import { logServerError } from "@/lib/errors/server";
 import { checkOutdoorSession } from "@/lib/events/calendar-sync";
 import { confirmedPeople, lockSession, wordsBySession, type WordsItem } from "@/lib/events/store";
+import { type ClientAlerts, healthAlertsFor } from "@/lib/requests/health";
 import { fromStudioTime, STUDIO_TIME_ZONE } from "@/lib/utils/time";
 import { eventSchema, reservationSchema } from "@/lib/validators/event";
 import { type RebuildOutcome, requestSiteRebuild } from "@/lib/website/rebuild";
@@ -27,6 +28,8 @@ export type OutdoorSession = StudioSession & {
 	hasPhoto: boolean;
 	photoVersion: number | null;
 	reservations: BookingRequest[];
+	/** By reservation: the clients it may be for who have open health alerts. */
+	healthAlerts: Record<string, ClientAlerts[]>;
 	calendar: "ok" | "missing" | "unknown";
 	/** What participants wrote about it, oldest first, without their photos' bytes. */
 	words: WordsItem[];
@@ -69,6 +72,7 @@ export async function getOutdoorSession(googleEventId: string): Promise<{ data?:
 				hasPhoto: !!photo,
 				photoVersion: photo ? photo.updatedAt.getTime() : null,
 				reservations,
+				healthAlerts: await healthAlertsFor(reservations.filter((r) => r.status !== "declined")),
 				words: words.get(row.id) ?? [],
 			},
 		};

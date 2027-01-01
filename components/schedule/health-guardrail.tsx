@@ -1,5 +1,6 @@
 "use client";
 
+import { HealthAlertList } from "@/components/clients/health-alert-list";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -9,13 +10,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { sortAlerts } from "@/lib/domain/clients/card";
-import { cn } from "@/lib/utils/ui";
 import { type Client, type HealthLog } from "@/services/database/schema";
 
 import { Danger } from "iconsax-reactjs";
-
-const AREA: Record<string, string> = { physical: "Body", mental: "Mind", lifestyle: "Lifestyle" };
 
 /**
  * Before a client with health alerts joins the class: she reads them, then
@@ -35,7 +32,7 @@ export function HealthGuardrailDialog({
 	isPending: boolean;
 }) {
 	if (!clientData) return null;
-	const alerts = sortAlerts((clientData.healthLogs || []).filter((log) => log.isAlert));
+	const alerts = (clientData.healthLogs || []).filter((log) => log.isAlert);
 	const first = clientData.fullName.trim().split(/\s+/)[0];
 
 	return (
@@ -49,24 +46,7 @@ export function HealthGuardrailDialog({
 					<DialogDescription>Read them before {first} joins the class.</DialogDescription>
 				</DialogHeader>
 
-				<ul className="-mx-1 grid max-h-[50vh] gap-2 overflow-y-auto px-1">
-					{alerts.map((log) => (
-						<li
-							key={log.id}
-							className={cn(
-								"rounded-2xl border-l-4 px-4 py-3",
-								log.severity === "critical" ? "border-l-destructive bg-destructive/5" : "border-l-warning bg-warning/5",
-							)}
-						>
-							<p className="text-xs font-medium text-muted-foreground">
-								{AREA[log.category] ?? "Health"}
-								{log.severity === "critical" ? <span className="text-destructive">, critical</span> : null}
-							</p>
-							<p className="font-semibold text-foreground">{log.condition}</p>
-							{log.treatment ? <p className="mt-0.5 text-sm text-muted-foreground">{log.treatment}</p> : null}
-						</li>
-					))}
-				</ul>
+				<HealthAlertList alerts={alerts} className="-mx-1 max-h-[50vh] overflow-y-auto px-1" />
 
 				<DialogFooter className="gap-2">
 					<Button variant="ghost" onClick={onCancel} disabled={isPending} className="h-11 rounded-xl">

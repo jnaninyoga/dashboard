@@ -52,20 +52,21 @@ describe("requestEmail", () => {
 });
 
 describe("requestPushPayload", () => {
-	it("makes a short phone notification", () => {
-		expect(requestPushPayload({ ...request, message: "x".repeat(100) })).toEqual({
+	it("says who and what, and opens the booking", () => {
+		expect(requestPushPayload(request)).toEqual({
 			title: "<b>Salma</b>",
-			body: `Start To Align (1 500 Dh) · ${"x".repeat(80)}…`,
+			body: "Start To Align",
 			url: "/bookings/abc",
 			tag: "abc",
 		});
 	});
 
-	it("is just the choice without a message", () => {
-		expect(requestPushPayload({ ...request, message: null }).body).toBe("Start To Align (1 500 Dh)");
+	it("keeps a choice that has no price whole", () => {
+		expect(requestPushPayload({ ...request, choiceLabel: "Cours d'essai" }).body).toBe("Cours d'essai");
 	});
 
-	it("keeps a short message whole", () => {
-		expect(requestPushPayload(request).body).toBe("Start To Align (1 500 Dh) · first time & a bit stiff");
+	it("never shows their message: it can be about their health, and a locked phone shows it to anyone", () => {
+		const shown = JSON.stringify(requestPushPayload({ ...request, message: "I'm pregnant, can I come?" } as never));
+		expect(shown).not.toContain("pregnant");
 	});
 });

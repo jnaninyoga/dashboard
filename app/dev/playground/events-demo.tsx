@@ -11,6 +11,8 @@ import { type FeedSession } from "@/lib/domain/schedule/feed";
 import type { WordsItem } from "@/lib/events/store";
 import { type BookingRequest } from "@/services/database/schema";
 
+import { demoAlerts } from "./needs-her-demo";
+
 // A limited event: three reservations (one from the website for two people,
 // one added by hand and paid, one new that came in when it was full).
 const base = { kind: "event", choiceKey: "lever", choiceLabel: "Lever de soleil", message: null, lang: "fr", statusChangedAt: null, clientId: null, ipHash: null, erasedAt: null, sessionId: "s", createdAt: new Date() };
@@ -59,7 +61,7 @@ export function EventsDemo() {
 				<SessionRow session={row({ id: "c", title: "Coucher de soleil au lac Lalla Takerkoust", startTime: "16:00", endTime: "17:30", notInCalendar: true })} ended={false} />
 			</div>
 			<NotInCalendarNotice sessionId="s" phase="upcoming" />
-			<Reservations sessionId="s" reservations={reservations} places={places(3, 3)} cancelled={false} />
+			<Reservations sessionId="s" reservations={reservations} healthAlerts={{ r1: [{ clientId: "c", fullName: "Salma Bennani", alerts: demoAlerts }, { clientId: "d", fullName: "Lina Bennani", alerts: demoAlerts.slice(0, 1) }] }} places={places(3, 3)} cancelled={false} />
 			<div data-testid="participant-words">
 				<ParticipantWords sessionId="s" googleEventId="g" words={words} cancelled={false} />
 			</div>

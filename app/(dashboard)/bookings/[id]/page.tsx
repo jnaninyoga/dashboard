@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DocumentSection } from "@/components/b2b/documents/document-section";
+import { HealthAlertList } from "@/components/clients/health-alert-list";
 import { BookingChoicePanel } from "@/components/requests/booking-choice";
 import { emailHref, requestTitle } from "@/components/requests/labels";
 import { RequestMenu, RequestReplyActions } from "@/components/requests/request-actions";
@@ -98,6 +99,25 @@ export default async function BookingPage({ params }: { params: Promise<{ id: st
 			<DocumentSection id="booking-choice" title="What they'd like">
 				<BookingChoicePanel request={request} />
 			</DocumentSection>
+
+			{/* Before the reply: what she'd want to know before she says yes. */}
+			{request.healthAlerts.map((client) => (
+				<DocumentSection
+					key={client.clientId}
+					id={`health-${client.clientId}`}
+					title={`Health alerts for ${client.fullName}`}
+					aside={
+						<Link
+							href={`/clients/${client.clientId}`}
+							className="-mr-2 flex h-10 items-center rounded-full px-2 text-sm font-semibold text-primary hover:text-primary/80"
+						>
+							Open profile
+						</Link>
+					}
+				>
+					<HealthAlertList alerts={client.alerts} className="rounded-3xl border border-secondary/20 bg-card p-4 sm:p-5" />
+				</DocumentSection>
+			))}
 
 			<RequestReplyActions request={request} className="max-w-md" />
 

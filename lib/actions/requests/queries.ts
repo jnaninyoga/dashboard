@@ -5,6 +5,7 @@ import { creditsSummary } from "@/lib/domain/clients/card";
 import { phoneKey } from "@/lib/domain/requests/phone";
 import { receivedLabel } from "@/lib/domain/requests/received";
 import { logServerError } from "@/lib/errors/server";
+import { type ClientAlerts, healthAlertsFor } from "@/lib/requests/health";
 import { db } from "@/services/database";
 import { type BookingRequest, bookingRequests, clients, clientWallets } from "@/services/database/schema";
 
@@ -81,13 +82,16 @@ export async function getRequests(
 	}
 }
 
-export async function getRequest(id: string): Promise<{ data?: RequestView | null; error?: string; ref?: string }> {
+/** One booking, with the health alerts of whoever it may be for. The lists leave them out: they don't show them. */
+export async function getRequest(
+	id: string,
+): Promise<{ data?: (RequestView & { healthAlerts: ClientAlerts[] }) | null; error?: string; ref?: string }> {
 	await requireUser();
 	if (!/^[0-9a-f-]{36}$/i.test(id)) return { data: null };
 	try {
 		const rows = await db.select().from(bookingRequests).where(eq(bookingRequests.id, id)).limit(1);
-		const [view] = await withClients(rows);
-		return { data: view ?? null };
+		const [[view], alerts] = await Promise.all([withClients(rows), healthAlertsFor(rows)]);
+		return { data: view ? { ...view, healthAlerts: alerts[view.id] ?? [] } : null };
 	} catch (error) {
 		return { error: "Couldn't load this request", ref: logServerError("Loading a request", error) };
 	}

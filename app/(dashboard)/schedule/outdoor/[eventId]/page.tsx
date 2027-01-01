@@ -77,7 +77,7 @@ export default async function OutdoorSessionPage({ params }: { params: Promise<{
 
 			{notInCalendar ? <NotInCalendarNotice sessionId={session.id} phase={phase} /> : null}
 
-			<Reservations sessionId={session.id} reservations={session.reservations} places={session.places} cancelled={cancelled} />
+			<Reservations sessionId={session.id} reservations={session.reservations} healthAlerts={session.healthAlerts} places={session.places} cancelled={cancelled} />
 
 			<div className="grid gap-8 *:min-w-0 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
 				<EventForm sessionId={session.id} initial={eventFormValues(session)} cancelled={cancelled} />
