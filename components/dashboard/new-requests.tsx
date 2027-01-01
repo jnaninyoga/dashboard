@@ -11,16 +11,34 @@ import { ArrowRight2, DirectInbox, Whatsapp } from "iconsax-reactjs";
  * On Home, first thing while any wait: the bookings from the website she
  * hasn't answered, each with WhatsApp a tap away.
  */
-export function NewRequests({ requests, count }: { requests: RequestView[]; count: number }) {
-	if (!count) return null;
+export function NewRequests({
+	requests,
+	count,
+	waiting = null,
+	error,
+}: {
+	requests: RequestView[];
+	count: number;
+	/** How long the oldest has waited, once it isn't from today (`waitingLine`). */
+	waiting?: string | null;
+	error?: string;
+}) {
+	if (!count && !error) return null;
 	return (
 		<section aria-labelledby="new-bookings" className="flex min-w-0 flex-col gap-4 rounded-3xl border border-primary/25 bg-card p-5 sm:p-6">
 			<div className="flex items-start justify-between gap-3">
 				<div className="flex flex-col gap-1">
 					<h2 id="new-bookings" className="font-heading text-xl font-semibold text-foreground">
-						{count === 1 ? "1 new booking" : `${count} new bookings`}
+						{!count ? "New bookings" : count === 1 ? "1 new booking" : `${count} new bookings`}
 					</h2>
-					<p className="text-sm text-muted-foreground">From jnaninyoga.com, waiting for your answer.</p>
+					{error ? (
+						<p role="alert" className="text-sm text-destructive">{error}</p>
+					) : (
+						<p className="text-sm text-muted-foreground">
+							From jnaninyoga.com, waiting for your answer.
+							{waiting ? <span className="font-medium text-warning"> {waiting}</span> : null}
+						</p>
+					)}
 				</div>
 				<DirectInbox size={28} variant="Bulk" className="shrink-0 text-primary" aria-hidden />
 			</div>

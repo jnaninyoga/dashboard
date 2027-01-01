@@ -108,6 +108,11 @@ export function addDays(date: string, days: number): string {
 	return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
 }
 
+/** The days from one "YYYY-MM-DD" to another; negative when `to` comes first. */
+export function daysBetween(from: string, to: string): number {
+	return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+}
+
 /**
  * A "YYYY-MM-DD" date plus `months`, on the same day of the month, or the
  * month's last day when it has fewer (31 Jan + 1 month = 28 Feb).

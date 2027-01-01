@@ -36,6 +36,12 @@ export async function loadConnection(): Promise<WhatsappConnection | null> {
 	};
 }
 
+/** Whether Meta refuses the token, so no message goes out until she reconnects. */
+export async function whatsappNeedsReconnecting(): Promise<boolean> {
+	const [row] = await db.select({ brokenAt: whatsappConnection.brokenAt }).from(whatsappConnection).where(eq(whatsappConnection.id, ID));
+	return !!row?.brokenAt;
+}
+
 /** Connects, or reconnects: there is only ever one connection. */
 export async function saveConnection(input: Omit<WhatsappConnection, "brokenAt">, connectedBy: string | null): Promise<void> {
 	const now = new Date();

@@ -29,7 +29,9 @@ export function CockpitClient({
 				<div className="flex flex-col gap-0.5">
 					<h2 className="font-heading text-lg font-semibold tracking-tight text-foreground">Today&apos;s agenda</h2>
 					<span className="text-sm text-muted-foreground">
-						{today.length
+						{error
+							? "Couldn't be loaded."
+							: today.length
 							? `${today.length} ${today.length === 1 ? "session" : "sessions"}`
 							: "No sessions today. Enjoy the downtime."}
 					</span>

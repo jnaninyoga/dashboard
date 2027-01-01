@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requireUser } from "@/lib/auth/require-user";
+import { type OverdueInvoice, overdueInvoices } from "@/lib/domain/attention/overdue";
 import {
 	allocatePayment,
 	type DocumentStatusFilter,
@@ -29,7 +30,7 @@ import { lineProduct, type ProductUnit } from "@/lib/domain/price-list/product";
 import { logServerError } from "@/lib/errors/server";
 import { B2BDocumentStatus, B2BDocumentType, type DocumentWithRelations } from "@/lib/types/b2b";
 import { formatMoney, parseAmountInput } from "@/lib/utils/currency";
-import { addDays, fromStudioTime, studioDateString } from "@/lib/utils/time";
+import { addDays, daysBetween, fromStudioTime, studioDateString } from "@/lib/utils/time";
 import {
 	createDocumentWithLinesSchema,
 	documentLinesSchema,
@@ -64,8 +65,6 @@ const isValidIce = (s: string | null | undefined): boolean => {
 
 // An invoice is due this many days after it's issued, unless its draft said otherwise.
 const DEFAULT_PAYMENT_DAYS = 15;
-
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 type LineInput = { quantity: number | string; unitPrice: number | string };
 
@@ -598,6 +597,13 @@ export async function getDocumentsAction(filters?: {
 	} catch (error) {
 		return { error: "Failed to fetch documents", ref: logServerError("Error fetching documents", error) };
 	}
+}
+
+/** The invoices past their due date that still owe money, for Home: the latest first. */
+export async function getOverdueInvoices(): Promise<{ data?: OverdueInvoice[]; error?: string; ref?: string }> {
+	const { documents, ref } = await getDocumentsAction({ status: OVERDUE_FILTER });
+	if (!documents) return { error: "Couldn't load the overdue invoices", ref };
+	return { data: overdueInvoices(documents, studioDateString()) };
 }
 
 export async function getDocumentByIdAction(id: string): Promise<{ document?: DocumentWithRelations; accountSummary?: { previousInvoices: DocumentWithRelations[], allRelatedInvoices?: DocumentWithRelations[], chainInvoices?: DocumentWithRelations[] }; error?: string; ref?: string }> {

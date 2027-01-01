@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
+import { HealthAlertButton } from "@/components/clients/health-alert-button";
 import { FormSheet } from "@/components/form-sheet";
 import { RequestStatus } from "@/components/requests/request-status";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { setRequestStatusAction } from "@/lib/actions/requests/mutations";
 import { type Places } from "@/lib/domain/events/rules";
 import { toE164 } from "@/lib/domain/requests/phone";
 import { notify, notifyActionError } from "@/lib/feedback/notify";
+import { type ClientAlerts } from "@/lib/requests/health";
 import { whatsappHref } from "@/lib/utils/contact";
 import { cn } from "@/lib/utils/ui";
 import { type BookingRequest } from "@/services/database/schema";
@@ -33,8 +35,17 @@ export function placesLine(places: Places, paidPeople: number) {
 	return `${confirmed} · ${paidPeople} paid`;
 }
 
+const firstName = (name: string) => name.trim().split(/\s+/)[0];
+
 /** Who's coming: each reservation with its people, where it came from, its status, and a Paid tick once confirmed. */
-export function Reservations({ sessionId, reservations, places, cancelled }: { sessionId: string; reservations: BookingRequest[]; places: Places; cancelled: boolean }) {
+export function Reservations({ sessionId, reservations, healthAlerts, places, cancelled }: {
+	sessionId: string;
+	reservations: BookingRequest[];
+	/** By reservation: the clients it may be for who have health alerts. */
+	healthAlerts: Record<string, ClientAlerts[]>;
+	places: Places;
+	cancelled: boolean;
+}) {
 	const router = useRouter();
 	const [pending, startTransition] = useTransition();
 	const paidPeople = reservations.filter((r) => r.status === "confirmed" && r.paidAt).reduce((n, r) => n + r.partySize, 0);
@@ -91,6 +102,15 @@ export function Reservations({ sessionId, reservations, places, cancelled }: { s
 										) : null}
 									</div>
 									<div className="flex flex-wrap items-center gap-2">
+										{(healthAlerts[r.id] ?? []).map((client, _, people) => (
+											<span key={client.clientId} className="mx-1 flex items-center gap-2.5">
+												<HealthAlertButton clientName={client.fullName} alerts={client.alerts} />
+												{/* A mother's booking can carry her child's alert: say whose it is. */}
+												{people.length > 1 || firstName(client.fullName).toLowerCase() !== firstName(r.name).toLowerCase() ? (
+													<span aria-hidden className="text-sm font-medium text-destructive">{firstName(client.fullName)}</span>
+												) : null}
+											</span>
+										))}
 										{r.phone && !r.erasedAt ? (
 											<a
 												href={whatsappHref(toE164(r.phone) ?? r.phone)}

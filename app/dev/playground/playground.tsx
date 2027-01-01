@@ -64,6 +64,7 @@ import { FeedbackDemo } from "./feedback-demo";
 import { FormsDemo } from "./forms-demo";
 import { MenusDemo } from "./menus-demo";
 import { MessagesDemo } from "./messages-demo";
+import { NeedsHerDemo } from "./needs-her-demo";
 import { RequestsDemo } from "./requests-demo";
 import { TablesDemo } from "./tables-demo";
 import { WebsiteDemo } from "./website-demo";
@@ -130,6 +131,7 @@ export function Playground() {
 					<ClientSearch onSelectClient={(client) => notify.success(client.fullName)} />
 				</section>
 				<FormsDemo />
+				<NeedsHerDemo />
 				<MenusDemo />
 				<EventsDemo />
 				<WebsiteDemo />

@@ -3,7 +3,7 @@
 
 import { type BookingRequest } from "@/services/database/schema";
 
-import { messageExcerpt } from "./choice";
+import { splitChoice } from "./choice";
 import { phoneKey } from "./phone";
 
 type NoticeRequest = Pick<BookingRequest, "id" | "ref" | "kind" | "name" | "phone" | "email" | "choiceLabel" | "message" | "lang">;
@@ -49,18 +49,16 @@ export function requestEmail(request: NoticeRequest, dashboardUrl: string): { su
 	return { subject, text, html };
 }
 
-/** The phone notification: the name, then what they want and the start of their message. Tapping opens the request. */
-export function requestPushPayload(request: Pick<BookingRequest, "id" | "name" | "choiceLabel" | "message">): {
+/**
+ * The phone notification: who, and what they want, without the price. Never
+ * their message: it can be about their health, and a locked phone shows it
+ * to anyone. Tapping opens the booking, where both are.
+ */
+export function requestPushPayload(request: Pick<BookingRequest, "id" | "name" | "choiceLabel">): {
 	title: string;
 	body: string;
 	url: string;
 	tag: string;
 } {
-	const excerpt = messageExcerpt(request.message);
-	return {
-		title: request.name,
-		body: excerpt ? `${request.choiceLabel} · ${excerpt}` : request.choiceLabel,
-		url: `/bookings/${request.id}`,
-		tag: request.id,
-	};
+	return { title: request.name, body: splitChoice(request.choiceLabel).title, url: `/bookings/${request.id}`, tag: request.id };
 }

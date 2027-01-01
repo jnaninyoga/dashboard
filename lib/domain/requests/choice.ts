@@ -16,7 +16,7 @@ export function quoteOrganisation(label: string): string {
 
 const EXCERPT = 80;
 
-/** The start of a message on one line, for a card or a notification. */
+/** The start of a message on one line, for a card. */
 export function messageExcerpt(message: string | null | undefined): string {
 	const text = (message ?? "").replace(/\s+/g, " ").trim();
 	return text.length > EXCERPT ? `${text.slice(0, EXCERPT)}…` : text;
